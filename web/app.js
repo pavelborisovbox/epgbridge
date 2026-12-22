@@ -120,10 +120,16 @@ function currentJob() {
   return null;
 }
 
+function renderRebuildBanner() {
+  const dirty = !!(state.status && state.status.outputDirty);
+  $("rebuildBanner").classList.toggle("hidden", !dirty || jobActive() || !!state.localBusy);
+}
+
 function renderJob() {
   const job = currentJob();
   $("jobBanner").classList.toggle("hidden", !job);
   $("busy").classList.toggle("hidden", !job);
+  renderRebuildBanner();
   if (!job) return;
   $("jobTitle").textContent = job.title;
   $("jobDetail").textContent = job.detail;
@@ -448,6 +454,7 @@ function render() {
   renderSources();
   renderOutput();
   renderJob();
+  renderRebuildBanner();
   syncEditorLayout();
 }
 
@@ -783,6 +790,13 @@ document.querySelectorAll("[data-copy]").forEach((btnEl) => {
     await navigator.clipboard.writeText($(btnEl.dataset.copy).textContent);
     toast("Скопировано");
   });
+});
+$("rebuildOutput").addEventListener("click", async () => {
+  try {
+    applyLibrary(await api("/api/rebuild", { method: "POST", body: "{}" }));
+  } catch (err) {
+    toast(err.message);
+  }
 });
 $("restoreForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();

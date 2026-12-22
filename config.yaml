@@ -1,5 +1,5 @@
 name: epgbridge
-version: "1.0.0"
+version: "1.0.1"
 slug: epgbridge
 description: "Гид и плейлист для Lume: сопоставление M3U с EPG"
 arch:

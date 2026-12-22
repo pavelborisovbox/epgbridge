@@ -59,6 +59,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/backup", a.protect(a.handleBackup))
 	mux.HandleFunc("/api/refresh/playlist", a.protect(a.handleRefreshPlaylist))
 	mux.HandleFunc("/api/refresh/epg", a.protect(a.handleRefreshEPG))
+	mux.HandleFunc("/api/rebuild", a.protect(a.handleRebuild))
 }
 
 func (a *app) loadSecret() error {
@@ -294,7 +295,7 @@ func (a *app) handleGroups(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(true)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -316,7 +317,7 @@ func (a *app) handleGroupsReorder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(false)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -334,13 +335,12 @@ func (a *app) handleChannel(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = a.persistLibraryLocked()
 	}
-	needEPG := req.TvgID != nil || req.ResetEPG || req.Hidden != nil || req.Logo != nil || req.ClearLogo || req.GroupID != nil
 	a.mu.Unlock()
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(needEPG)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -363,7 +363,7 @@ func (a *app) handleChannelsReorder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(false)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -392,7 +392,7 @@ func (a *app) handleBulk(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(true)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -420,7 +420,7 @@ func (a *app) runMatch(w http.ResponseWriter, keys []string, mode string) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(true)
+	a.markOutputsDirty()
 	a.mu.RLock()
 	payload := a.lib.editorPayload()
 	payload["status"] = a.status
@@ -443,7 +443,7 @@ func (a *app) handleAutoNumber(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.rebuildOutputs(false)
+	a.markOutputsDirty()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 
@@ -617,7 +617,7 @@ func (a *app) handleBackup(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		a.rebuildOutputs(true)
+		a.markOutputsDirty()
 		a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 	default:
 		http.Error(w, "method", http.StatusMethodNotAllowed)
@@ -645,6 +645,21 @@ func (a *app) handleRefreshEPG(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": a.safeErr(err)})
 		return
 	}
+	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
+}
+
+func (a *app) handleRebuild(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	a.mu.Lock()
+	a.status.EPGUpdating = true
+	a.status.EPGStage = "Собираю выход для Lume"
+	a.status.EPGDetail = "Пересобираю плейлист и гид после ручных правок"
+	a.status.EPGPercent = -1
+	a.mu.Unlock()
+	go a.rebuildDirtyOutputs()
 	a.handleLibrary(w, &http.Request{Method: http.MethodGet})
 }
 

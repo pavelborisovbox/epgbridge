@@ -36,6 +36,16 @@
         <progress id="jobProgress" class="mt-3 h-2 w-full accent-teal-400" max="100"></progress>
       </div>
 
+      <div id="rebuildBanner" class="mx-4 mt-4 hidden rounded-2xl border border-amber-400/40 bg-slate-900 p-4 lg:mx-6">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <strong class="block text-sm text-amber-300">Есть ручные правки</strong>
+            <p class="mt-1 text-sm text-slate-400">Плейлист и гид для Lume ещё не пересобраны. Можно править дальше и нажать кнопку, когда будете готовы.</p>
+          </div>
+          <button id="rebuildOutput" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Пересобрать</button>
+        </div>
+      </div>
+
       <header class="flex flex-col gap-4 px-4 py-5 lg:flex-row lg:items-start lg:justify-between lg:px-6">
         <div>
           <h1 id="pageTitle" class="text-2xl font-semibold tracking-tight lg:text-3xl">Каналы</h1>

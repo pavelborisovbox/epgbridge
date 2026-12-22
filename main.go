@@ -44,6 +44,7 @@ type refreshStatus struct {
 	EPGPercent       int       `json:"epgPercent"`
 	Programmes       int       `json:"programmes"`
 	Ready            bool      `json:"ready"`
+	OutputDirty      bool      `json:"outputDirty"`
 }
 
 type persistStatus struct {
@@ -52,6 +53,7 @@ type persistStatus struct {
 	EPGOK         time.Time `json:"epgOk"`
 	EPGError      string    `json:"epgError,omitempty"`
 	Programmes    int       `json:"programmes"`
+	OutputDirty   bool      `json:"outputDirty"`
 }
 
 type app struct {
@@ -68,6 +70,7 @@ type app struct {
 
 	refreshMu sync.Mutex
 	epgMu     sync.Mutex
+	rebuildMu sync.Mutex
 }
 
 func main() {
@@ -205,6 +208,7 @@ func (a *app) loadState() {
 			a.status.EPGOK = st.EPGOK
 			a.status.EPGError = st.EPGError
 			a.status.Programmes = st.Programmes
+			a.status.OutputDirty = st.OutputDirty
 		}
 	}
 	if idx, err := a.loadEPGIndex(); err == nil {
@@ -263,6 +267,7 @@ func (a *app) saveStatusLocked() {
 		EPGOK:         a.status.EPGOK,
 		EPGError:      a.status.EPGError,
 		Programmes:    a.status.Programmes,
+		OutputDirty:   a.status.OutputDirty,
 	}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
@@ -423,6 +428,7 @@ func (a *app) refreshPlaylist(ctx context.Context, scheduled bool) error {
 	a.status.PlaylistOK = time.Now()
 	a.status.PlaylistError = ""
 	a.status.Ready = true
+	a.status.OutputDirty = false
 	a.saveStatusLocked()
 	a.mu.Unlock()
 	return nil
@@ -546,6 +552,7 @@ func (a *app) refreshEPG(ctx context.Context, scheduled bool) error {
 	a.mu.Lock()
 	a.status.EPGOK = time.Now()
 	a.status.EPGError = ""
+	a.status.OutputDirty = false
 	a.saveStatusLocked()
 	a.mu.Unlock()
 	return nil
@@ -750,16 +757,62 @@ func (a *app) rebuildEPG() error {
 	return nil
 }
 
+func (a *app) markOutputsDirty() {
+	a.mu.Lock()
+	a.status.OutputDirty = true
+	a.saveStatusLocked()
+	a.mu.Unlock()
+}
+
 func (a *app) rebuildOutputs(epg bool) {
 	if err := a.rebuildPlaylist(); err != nil {
 		log.Printf("rebuild playlist: %s", a.safeErr(err))
 	}
 	if epg {
-		go func() {
-			if err := a.rebuildEPGIfReady(); err != nil {
-				log.Printf("rebuild epg: %s", a.safeErr(err))
-			}
-		}()
+		if err := a.rebuildEPGIfReady(); err != nil {
+			log.Printf("rebuild epg: %s", a.safeErr(err))
+		}
+	}
+	a.mu.Lock()
+	a.status.OutputDirty = false
+	a.saveStatusLocked()
+	a.syncLogoSourcesLocked()
+	a.mu.Unlock()
+	go a.prefetchLogos()
+}
+
+func (a *app) rebuildDirtyOutputs() {
+	if !a.rebuildMu.TryLock() {
+		return
+	}
+	defer a.rebuildMu.Unlock()
+
+	a.mu.Lock()
+	a.status.OutputDirty = false
+	a.status.EPGUpdating = true
+	a.status.EPGStage = "Собираю выход для Lume"
+	a.status.EPGDetail = "Пересобираю плейлист и гид после ручных правок"
+	a.status.EPGPercent = -1
+	a.saveStatusLocked()
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.status.EPGUpdating = false
+		a.status.EPGStage = ""
+		a.status.EPGDetail = ""
+		a.status.EPGPercent = 0
+		a.mu.Unlock()
+	}()
+
+	if err := a.rebuildPlaylist(); err != nil {
+		log.Printf("rebuild playlist: %s", a.safeErr(err))
+		a.markOutputsDirty()
+		return
+	}
+	if err := a.rebuildEPGIfReady(); err != nil {
+		log.Printf("rebuild epg: %s", a.safeErr(err))
+		a.markOutputsDirty()
+		return
 	}
 	a.mu.Lock()
 	a.syncLogoSourcesLocked()
