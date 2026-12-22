@@ -167,11 +167,11 @@
           <p class="mt-1 text-sm text-slate-400">Потоки остаются прямыми ссылками провайдера. Lume возьмёт гид из заголовка плейлиста. Эти ссылки должны быть доступны в локальной сети, а не через Ingress Home Assistant.</p>
           <p class="mt-2 hidden text-sm text-amber-300" id="publicUrlHint">Укажите публичный адрес сервера в настройках, иначе Lume не найдёт гид и логотипы.</p>
           <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <code id="m3uUrl" class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200"></code>
+            <input id="m3uUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
             <button data-copy="m3uUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать M3U</button>
           </div>
           <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <code id="epgUrl" class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200"></code>
+            <input id="epgUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
             <button data-copy="epgUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать EPG</button>
           </div>
           <a class="mt-3 inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="playlist.m3u" download="playlist.m3u">Скачать playlist.m3u</a>

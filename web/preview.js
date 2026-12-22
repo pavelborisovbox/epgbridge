@@ -31,12 +31,47 @@ async function load() {
   $("epgUrl").textContent = base + "/epg.xml.gz";
 }
 
+function copyPreviewText(text) {
+  const value = String(text || "").trim();
+  if (!value) return Promise.reject(new Error("empty"));
+  const area = document.createElement("textarea");
+  area.value = value;
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "0";
+  area.style.width = "2em";
+  area.style.height = "2em";
+  area.style.border = "none";
+  area.style.background = "transparent";
+  document.body.append(area);
+  area.focus();
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch (err) {
+    ok = false;
+  }
+  area.remove();
+  if (ok) return Promise.resolve();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(value);
+  }
+  return Promise.reject(new Error("copy failed"));
+}
+
 document.querySelectorAll("[data-copy]").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const text = $(btn.dataset.copy).textContent;
-    await navigator.clipboard.writeText(text);
-    btn.textContent = "Скопировано";
-    setTimeout(() => { btn.textContent = "Скопировать"; }, 1200);
+  btn.addEventListener("click", () => {
+    copyPreviewText($(btn.dataset.copy).textContent).then(
+      () => {
+        btn.textContent = "Скопировано";
+        setTimeout(() => { btn.textContent = "Скопировать"; }, 1200);
+      },
+      () => {
+        btn.textContent = "Не удалось";
+        setTimeout(() => { btn.textContent = "Скопировать"; }, 1200);
+      },
+    );
   });
 });
 

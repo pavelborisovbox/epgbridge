@@ -77,6 +77,74 @@ async function api(path, options = {}) {
   return data;
 }
 
+function fieldText(el) {
+  if (!el) return "";
+  return String(("value" in el ? el.value : el.textContent) || "").trim();
+}
+
+function selectField(el) {
+  if (!el) return;
+  el.focus();
+  if (typeof el.select === "function") el.select();
+  if (typeof el.setSelectionRange === "function") {
+    const len = fieldText(el).length;
+    try {
+      el.setSelectionRange(0, len);
+    } catch (err) {
+      // Some browsers reject selection range on readonly inputs.
+    }
+  }
+}
+
+function execCopy() {
+  try {
+    return document.execCommand("copy");
+  } catch (err) {
+    return false;
+  }
+}
+
+function copyViaSelection(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("aria-hidden", "true");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "0";
+  area.style.width = "2em";
+  area.style.height = "2em";
+  area.style.padding = "0";
+  area.style.border = "none";
+  area.style.outline = "none";
+  area.style.boxShadow = "none";
+  area.style.background = "transparent";
+  area.style.fontSize = "16px";
+  document.body.append(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, text.length);
+  const ok = execCopy();
+  area.remove();
+  return ok;
+}
+
+function copyField(el) {
+  const value = fieldText(el);
+  if (!value || value === "Укажите public_url") {
+    return Promise.reject(new Error("Нечего копировать"));
+  }
+  selectField(el);
+  if (execCopy() || copyViaSelection(value)) {
+    selectField(el);
+    return Promise.resolve();
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(value);
+  }
+  selectField(el);
+  return Promise.reject(new Error("Ссылка выделена, скопируйте её вручную"));
+}
+
 function toast(message) {
   const el = $("toast");
   el.textContent = message;
@@ -440,8 +508,8 @@ function renderOutput() {
     ["С архивом", st.archive || 0],
   ].map(([title, value]) => `<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><span class="text-sm text-slate-400">${title}</span><strong class="mt-1 block text-3xl font-semibold">${value}</strong></div>`).join("");
   const base = lumeBase();
-  $("m3uUrl").textContent = base ? base + "/playlist.m3u" : "Укажите public_url";
-  $("epgUrl").textContent = base ? base + "/epg.xml.gz" : "Укажите public_url";
+  $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
+  $("epgUrl").value = base ? base + "/epg.xml.gz" : "Укажите public_url";
   $("publicUrlHint").classList.toggle("hidden", !!base);
 }
 
@@ -786,9 +854,11 @@ $("refreshEPG").addEventListener("click", async () => {
   }
 });
 document.querySelectorAll("[data-copy]").forEach((btnEl) => {
-  btnEl.addEventListener("click", async () => {
-    await navigator.clipboard.writeText($(btnEl.dataset.copy).textContent);
-    toast("Скопировано");
+  btnEl.addEventListener("click", () => {
+    copyField($(btnEl.dataset.copy)).then(
+      () => toast("Скопировано"),
+      (err) => toast(err.message || "Не удалось скопировать"),
+    );
   });
 });
 $("rebuildOutput").addEventListener("click", async () => {
