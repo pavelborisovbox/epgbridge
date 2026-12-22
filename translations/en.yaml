@@ -1,0 +1,15 @@
+configuration:
+  public_url:
+    name: Public URL
+    description: "LAN address that Lume and Apple TV can open, for example http://192.168.1.10:8080. Ingress URLs will not work for the playlist."
+  admin_password:
+    name: Editor password
+    description: "Optional password for the editor on the LAN port. Ingress uses the Home Assistant login."
+  playlist_refresh_hours:
+    name: Playlist refresh hours
+    description: How often to reload playlists.
+  epg_refresh_hours:
+    name: EPG refresh hours
+    description: How often to reload the TV guide.
+network:
+  8080/tcp: "Playlist, EPG and logos for Lume"

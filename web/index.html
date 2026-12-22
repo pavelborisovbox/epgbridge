@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>epgbridge</title>
+  <link rel="stylesheet" href="static/app.css">
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
+  <div class="grid min-h-screen lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <aside class="flex flex-col gap-6 border-b border-slate-800 bg-slate-950 px-4 py-5 lg:border-b-0 lg:border-r">
+      <div class="flex items-center gap-3">
+        <span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-400 text-sm font-bold text-teal-950">EB</span>
+        <div>
+          <strong class="block text-sm">epgbridge</strong>
+          <small class="text-xs text-slate-400">гид для Lume</small>
+        </div>
+      </div>
+      <nav class="grid gap-1">
+        <a href="./" data-view="channels" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Каналы</a>
+        <a href="sources" data-view="sources" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Источники</a>
+        <a href="output" data-view="output" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Выход для Lume</a>
+      </nav>
+      <div class="mt-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs leading-6 text-slate-400" id="sideStats">Загрузка…</div>
+    </aside>
+
+    <div class="min-w-0">
+      <div id="jobBanner" class="mx-4 mt-4 hidden rounded-2xl border border-teal-400/40 bg-slate-900 p-4 lg:mx-6">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <strong id="jobTitle" class="block text-sm text-teal-300">Обрабатываю гид</strong>
+            <p id="jobDetail" class="mt-1 text-sm text-slate-400">Большой XMLTV может обрабатываться несколько минут. Страницу можно не закрывать.</p>
+          </div>
+          <span id="jobPercent" class="shrink-0 text-sm text-slate-300"></span>
+        </div>
+        <progress id="jobProgress" class="mt-3 h-2 w-full accent-teal-400" max="100"></progress>
+      </div>
+
+      <header class="flex flex-col gap-4 px-4 py-5 lg:flex-row lg:items-start lg:justify-between lg:px-6">
+        <div>
+          <h1 id="pageTitle" class="text-2xl font-semibold tracking-tight lg:text-3xl">Каналы</h1>
+          <p class="mt-1 text-sm text-slate-400" id="pageLead">Соберите плейлист, сопоставьте программу и отдайте его Lume.</p>
+        </div>
+        <div class="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap lg:w-auto lg:justify-end" id="channelActions">
+          <input id="search" type="search" placeholder="Поиск по каналам, группам, tvg-id" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400 sm:w-72">
+          <button id="matchMissing" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сопоставить без EPG</button>
+          <button id="matchAuto" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Пересопоставить авто</button>
+        </div>
+      </header>
+
+      <section id="viewChannels" class="px-4 pb-8 lg:px-6">
+        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-3" id="bulkbar">
+          <span id="selectedCount" class="mr-1 text-sm text-slate-400">Ничего не выбрано</span>
+          <button id="selectGroup" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Вся группа</button>
+          <button id="selectSearch" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Найденные</button>
+          <button id="clearSelect" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Снять</button>
+          <select id="bulkGroup" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></select>
+          <button id="bulkMove" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Перенести</button>
+          <button id="bulkHide" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Скрыть</button>
+          <button id="bulkShow" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Показать</button>
+          <button id="bulkMatch" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Матчинг</button>
+          <details class="relative">
+            <summary class="cursor-pointer list-none rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Ещё</summary>
+            <div class="absolute right-0 z-10 mt-2 grid min-w-60 gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl">
+              <button id="bulkResetEPG" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить EPG</button>
+              <button id="bulkResetName" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить имя</button>
+              <button id="bulkResetLogo" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить логотип</button>
+              <button id="bulkResetNumber" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить номер</button>
+              <button id="autoNumber" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Автонумерация</button>
+              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="overwriteNumbers" type="checkbox" class="rounded border-slate-600 bg-slate-950"> перезаписать ручные номера</label>
+            </div>
+          </details>
+        </div>
+
+        <div id="editor" class="grid gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
+          <aside class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <strong>Группы</strong>
+              <button id="addGroup" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">Создать</button>
+            </div>
+            <ul id="groupList" class="grid gap-1"></ul>
+          </aside>
+          <section class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]">
+            <div class="mb-3">
+              <h2 id="groupTitle" class="text-lg font-semibold">Каналы</h2>
+              <p class="text-sm text-slate-400" id="groupMeta"></p>
+            </div>
+            <div id="emptyChannels" class="hidden grid justify-items-center gap-3 px-3 py-10 text-center">
+              <h3 class="text-lg font-medium">Пока нет каналов</h3>
+              <p class="text-sm text-slate-400">Добавьте плейлист и гид на странице источников.</p>
+              <a class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="sources" data-view="sources">Открыть источники</a>
+            </div>
+            <div id="channelList" class="grid gap-2"></div>
+          </section>
+          <aside class="hidden max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]" id="inspector">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <strong id="editTitle">Канал</strong>
+              <button id="closeInspector" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">Закрыть</button>
+            </div>
+            <div class="grid gap-3">
+              <label class="grid gap-1 text-sm text-slate-300">Имя <input id="editName" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></label>
+              <label class="grid gap-1 text-sm text-slate-300">Группа <select id="editGroup" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></select></label>
+              <label class="grid gap-1 text-sm text-slate-300">Номер <input id="editNumber" type="number" min="0" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></label>
+              <label class="grid gap-1 text-sm text-slate-300">Свой логотип <input id="editLogo" placeholder="пусто — взять из EPG" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400"></label>
+              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="editHidden" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Скрыть канал</label>
+              <div class="grid gap-2 border-t border-slate-800 pt-3">
+                <div class="text-sm text-slate-300">EPG: <strong id="editEPG" class="text-slate-100">нет</strong></div>
+                <input id="epgSearch" placeholder="Найти канал в гиде" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+                <ul id="epgResults" class="grid gap-1"></ul>
+                <button type="button" id="clearEPG" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить привязку</button>
+              </div>
+              <button id="saveChannel" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сохранить</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="viewSources" class="hidden px-4 pb-8 lg:px-6">
+        <div class="grid gap-4 xl:grid-cols-2">
+          <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <div class="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-semibold">Плейлисты</h2>
+                <p class="mt-1 text-sm text-slate-400">Можно добавить несколько M3U. Правки каналов сохраняются отдельно.</p>
+              </div>
+              <button id="refreshPlaylists" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить все</button>
+            </div>
+            <form id="playlistForm" class="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+              <input name="name" placeholder="Название, например Домашний" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              <input name="url" placeholder="URL плейлиста" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Добавить плейлист</button>
+            </form>
+            <div id="playlistList" class="grid gap-2"></div>
+          </article>
+          <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <div class="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-semibold">Телегид</h2>
+                <p class="mt-1 text-sm text-slate-400">XMLTV или gzip. Можно подключить несколько гидов.</p>
+              </div>
+              <button id="refreshEPG" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить все</button>
+            </div>
+            <form id="epgForm" class="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+              <input name="name" placeholder="Название, например epg.one" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              <input name="url" placeholder="URL XMLTV" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Добавить гид</button>
+            </form>
+            <div id="epgList" class="grid gap-2"></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="viewOutput" class="hidden px-4 pb-8 lg:px-6">
+        <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6" id="cards"></div>
+        <article class="mb-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <h2 class="text-lg font-semibold">Ссылки для Lume</h2>
+          <p class="mt-1 text-sm text-slate-400">Потоки остаются прямыми ссылками провайдера. Lume возьмёт гид из заголовка плейлиста. Эти ссылки должны быть доступны в локальной сети, а не через Ingress Home Assistant.</p>
+          <p class="mt-2 hidden text-sm text-amber-300" id="publicUrlHint">Укажите публичный адрес сервера в настройках, иначе Lume не найдёт гид и логотипы.</p>
+          <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <code id="m3uUrl" class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200"></code>
+            <button data-copy="m3uUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать M3U</button>
+          </div>
+          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <code id="epgUrl" class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200"></code>
+            <button data-copy="epgUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать EPG</button>
+          </div>
+          <a class="mt-3 inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="playlist.m3u" download="playlist.m3u">Скачать playlist.m3u</a>
+        </article>
+        <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <h2 class="text-lg font-semibold">Резервная копия</h2>
+          <p class="mt-1 text-sm text-slate-400">Сохраняется library.json. Кэш логотипов скачается снова после восстановления.</p>
+          <a class="mt-3 inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800" href="api/backup">Скачать library.json</a>
+          <form id="restoreForm" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input id="restoreFile" type="file" accept="application/json,.json" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-slate-100">
+            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Загрузить library.json</button>
+          </form>
+          <p class="mt-2 text-sm text-slate-400" id="restoreStatus"></p>
+        </article>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="matchDialog" class="w-[min(36rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-700 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-slate-950/70">
+    <form method="dialog" class="grid gap-3 p-5">
+      <h3 class="text-lg font-semibold">Результат сопоставления</h3>
+      <p id="matchSummary" class="text-sm text-slate-300"></p>
+      <input id="unmatchedSearch" placeholder="Поиск среди каналов без пары" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+      <ul id="unmatchedList" class="max-h-64 overflow-auto"></ul>
+      <button value="close" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Закрыть</button>
+    </form>
+  </dialog>
+
+  <div id="toast" class="fixed bottom-4 right-4 hidden rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm shadow-2xl"></div>
+  <div id="busy" class="fixed bottom-4 left-1/2 hidden -translate-x-1/2 rounded-xl border border-teal-400/40 bg-slate-900 px-4 py-3 text-sm shadow-2xl">Обрабатываю гид…</div>
+  <script src="static/app.js"></script>
+</body>
+</html>

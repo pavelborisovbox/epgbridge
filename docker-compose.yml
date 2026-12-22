@@ -1,0 +1,16 @@
+services:
+  epgbridge:
+    build: .
+    image: epgbridge:local
+    container_name: epgbridge
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PUBLIC_URL: "http://tvbox.local:8080"
+      PLAYLIST_REFRESH_HOURS: "6"
+      EPG_REFRESH_HOURS: "12"
+      DATA_DIR: "/data"
+      TZ: "Europe/Moscow"
+    volumes:
+      - ./data:/data

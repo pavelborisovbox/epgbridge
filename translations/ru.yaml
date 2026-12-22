@@ -1,0 +1,15 @@
+configuration:
+  public_url:
+    name: Публичный адрес
+    description: "Адрес в локальной сети, который откроют Lume и Apple TV, например http://192.168.1.10:8080. Ссылка Ingress для плейлиста не подходит."
+  admin_password:
+    name: Пароль редактора
+    description: "Необязательный пароль для редактора на LAN-порту. Через Ingress используется вход в Home Assistant."
+  playlist_refresh_hours:
+    name: Обновление плейлиста, часы
+    description: Как часто перечитывать плейлисты.
+  epg_refresh_hours:
+    name: Обновление гида, часы
+    description: Как часто перечитывать телегид.
+network:
+  8080/tcp: "Плейлист, гид и логотипы для Lume"
