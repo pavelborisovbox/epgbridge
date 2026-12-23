@@ -17,6 +17,13 @@ type haOptions struct {
 	AdminPassword        string `json:"admin_password"`
 	PlaylistRefreshHours int    `json:"playlist_refresh_hours"`
 	EPGRefreshHours      int    `json:"epg_refresh_hours"`
+	PortalLink           string `json:"portal_link"`
+	XtreamUsername       string `json:"xtream_username"`
+	XtreamPassword       string `json:"xtream_password"`
+	CatalogRefreshHours  int    `json:"catalog_refresh_hours"`
+	TMDBAPIKey           string `json:"tmdb_api_key"`
+	IMDbAPIKey           string `json:"imdb_api_key"`
+	KinopoiskAPIKey      string `json:"kinopoisk_api_key"`
 }
 
 type ingressCtxKey struct{}
@@ -42,6 +49,27 @@ func applyHAOptions(cfg *config) {
 	}
 	if opt.EPGRefreshHours > 0 {
 		cfg.EPGRefreshEvery = hoursDuration(opt.EPGRefreshHours)
+	}
+	if strings.TrimSpace(opt.PortalLink) != "" {
+		cfg.PortalLink = strings.TrimSpace(opt.PortalLink)
+	}
+	if strings.TrimSpace(opt.XtreamUsername) != "" {
+		cfg.XtreamUsername = strings.TrimSpace(opt.XtreamUsername)
+	}
+	if opt.XtreamPassword != "" {
+		cfg.XtreamPassword = opt.XtreamPassword
+	}
+	if opt.CatalogRefreshHours > 0 {
+		cfg.CatalogRefreshEvery = hoursDuration(opt.CatalogRefreshHours)
+	}
+	if strings.TrimSpace(opt.TMDBAPIKey) != "" {
+		cfg.TMDBAPIKey = strings.TrimSpace(opt.TMDBAPIKey)
+	}
+	if strings.TrimSpace(opt.IMDbAPIKey) != "" {
+		cfg.IMDbAPIKey = strings.TrimSpace(opt.IMDbAPIKey)
+	}
+	if strings.TrimSpace(opt.KinopoiskAPIKey) != "" {
+		cfg.KinopoiskAPIKey = strings.TrimSpace(opt.KinopoiskAPIKey)
 	}
 }
 

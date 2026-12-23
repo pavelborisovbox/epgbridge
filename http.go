@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -37,12 +38,23 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/epg.xml.gz", a.handleEPG)
 	mux.HandleFunc("/logo/", a.handleLogo)
 	mux.HandleFunc("/health", a.handleHealth)
+	mux.HandleFunc("/player_api.php", a.handlePlayerAPI)
+	mux.HandleFunc("/panel_api.php", a.handlePlayerAPI)
+	mux.HandleFunc("/xmltv.php", a.handleXMLTV)
+	mux.HandleFunc("/live/", a.handlePlayback)
+	mux.HandleFunc("/movie/", a.handlePlayback)
+	mux.HandleFunc("/series/", a.handlePlayback)
 
 	mux.HandleFunc("/login", a.handleLogin)
 	mux.HandleFunc("/", a.protect(a.handleIndex))
 	mux.HandleFunc("/preview", a.protect(a.handleIndex))
 	mux.HandleFunc("/sources", a.protect(a.handleIndex))
+	mux.HandleFunc("/library", a.protect(a.handleIndex))
 	mux.HandleFunc("/output", a.protect(a.handleIndex))
+	mux.HandleFunc("/api/vod", a.protect(a.handleVODStatus))
+	mux.HandleFunc("/api/vod/refresh", a.protect(a.handleVODRefresh))
+	mux.HandleFunc("/api/settings", a.protect(a.handleSettingsAPI))
+	mux.HandleFunc("/api/settings/check", a.protect(a.handleSettingsCheck))
 	mux.HandleFunc("/api/library", a.protect(a.handleLibrary))
 	mux.HandleFunc("/api/sources", a.protect(a.handleSources))
 	mux.HandleFunc("/api/sources/update", a.protect(a.handleSourceUpdate))
@@ -140,7 +152,7 @@ func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/", "/sources", "/output", "/preview":
+	case "/", "/sources", "/library", "/output", "/preview":
 		a.serveWeb(w, r, "index.html", http.StatusOK)
 	default:
 		http.NotFound(w, r)
@@ -251,7 +263,24 @@ func (a *app) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st := a.status
 	stats := a.lib.Stats()
 	a.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]any{"status": st, "stats": stats, "publicUrl": a.outputPublicURL()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": st, "stats": stats, "publicUrl": a.outputPublicURL(), "vod": a.vodStatusView()})
+}
+
+func (a *app) handleVODStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, a.vodStatusView())
+}
+
+func (a *app) handleVODRefresh(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	go func() {
+		if err := a.refreshCatalog(context.Background()); err != nil {
+			log.Printf("catalog refresh: %s", a.safeErr(err))
+		}
+	}()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *app) handleGroups(w http.ResponseWriter, r *http.Request) {

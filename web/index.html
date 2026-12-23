@@ -13,12 +13,13 @@
         <span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-400 text-sm font-bold text-teal-950">EB</span>
         <div>
           <strong class="block text-sm">epgbridge</strong>
-          <small class="text-xs text-slate-400">гид для Lume</small>
+          <small class="text-xs text-slate-400">гид и видеотека для Lume</small>
         </div>
       </div>
       <nav class="grid gap-1">
         <a href="./" data-view="channels" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Каналы</a>
         <a href="sources" data-view="sources" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Источники</a>
+        <a href="library" data-view="library" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Видеотека</a>
         <a href="output" data-view="output" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Выход для Lume</a>
       </nav>
       <div class="mt-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs leading-6 text-slate-400" id="sideStats">Загрузка…</div>
@@ -160,6 +161,43 @@
         </div>
       </section>
 
+      <section id="viewLibrary" class="hidden px-4 pb-8 lg:px-6">
+        <div class="mb-4 grid gap-3 sm:grid-cols-3" id="vodCards"></div>
+        <form id="settingsForm" class="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
+          <div>
+            <h2 class="text-lg font-semibold">VPortal и ключи</h2>
+            <p class="mt-1 text-sm text-slate-400">Ссылка портала и ключи хранятся только в данных аддона и на странице не показываются.</p>
+          </div>
+          <label class="grid gap-1 text-sm text-slate-300">Ссылка VPortal
+            <input id="portalLink" autocomplete="off" placeholder="portal::[key:...]http://host/api/v1/" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+          </label>
+          <p id="portalState" class="text-sm text-slate-400">Портал ещё не задан.</p>
+          <label class="grid gap-1 text-sm text-slate-300">Ключ TMDB
+            <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+          </label>
+          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearTmdb" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ TMDB</label>
+          <p id="tmdbCheck" class="text-sm text-slate-400">Проверка TMDB ещё не запускалась.</p>
+          <label class="grid gap-1 text-sm text-slate-300">Ключ IMDb / OMDb
+            <input id="imdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+          </label>
+          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearImdb" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ IMDb</label>
+          <p class="text-sm text-slate-400">IMDb не выдаёт свой открытый ключ, поэтому используется ключ OMDb.</p>
+          <p id="imdbCheck" class="text-sm text-slate-400">Проверка IMDb ещё не запускалась.</p>
+          <label class="grid gap-1 text-sm text-slate-300">Ключ Кинопоиска
+            <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+          </label>
+          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearKinopoisk" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ Кинопоиска</label>
+          <p id="kinopoiskCheck" class="text-sm text-slate-400">Проверка Кинопоиска ещё не запускалась.</p>
+          <p id="settingsError" class="hidden text-sm text-rose-300"></p>
+          <p id="settingsOk" class="hidden text-sm text-emerald-300">Настройки сохранены.</p>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сохранить</button>
+            <button id="checkBtn" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Проверить ключи</button>
+            <button id="refreshVOD" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить каталог</button>
+          </div>
+        </form>
+      </section>
+
       <section id="viewOutput" class="hidden px-4 pb-8 lg:px-6">
         <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6" id="cards"></div>
         <article class="mb-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
@@ -173,6 +211,21 @@
           <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
             <input id="epgUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
             <button data-copy="epgUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать EPG</button>
+          </div>
+          <div class="mt-4 grid gap-2">
+            <p class="text-sm text-slate-400">Для Xtream в Lume укажите этот сервер, логин и пароль. Так будут доступны каналы, фильмы и сериалы.</p>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input id="xtreamUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
+              <button data-copy="xtreamUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать сервер</button>
+            </div>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input id="xtreamUser" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
+              <button data-copy="xtreamUser" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Скопировать логин</button>
+            </div>
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input id="xtreamPass" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
+              <button data-copy="xtreamPass" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Скопировать пароль</button>
+            </div>
           </div>
           <a class="mt-3 inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="playlist.m3u" download="playlist.m3u">Скачать playlist.m3u</a>
         </article>

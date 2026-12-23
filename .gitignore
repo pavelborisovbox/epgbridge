@@ -14,5 +14,11 @@ sources.json
 library.json
 library.json.bak
 session.secret
+catalog.json
+settings.json
+tmdb-stills.json
+omdb-stills.json
+kinopoisk-stills.json
+poster-resolve.json
 
 *.md

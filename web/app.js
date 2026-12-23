@@ -5,6 +5,7 @@ const state = {
   status: {},
   sources: { playlists: [], epgs: [] },
   publicUrl: "",
+  vod: {},
   currentGroup: "",
   selected: new Set(),
   editing: null,
@@ -50,6 +51,7 @@ function viewPath() {
 
 function viewHref(view) {
   if (view === "sources") return "sources";
+  if (view === "library") return "library";
   if (view === "output") return "output";
   return "./";
 }
@@ -219,8 +221,10 @@ async function pollStatus() {
     state.status = data.status || {};
     if (data.stats) state.stats = data.stats;
     if (data.publicUrl) state.publicUrl = data.publicUrl;
+    if (data.vod) state.vod = data.vod;
     renderStatus();
     renderJob();
+    renderVOD();
     if (wasActive && !jobActive() && !state.localBusy && !state.dragging) {
       await load();
     }
@@ -235,6 +239,7 @@ async function pollStatus() {
 function viewName() {
   const path = viewPath();
   if (path === "sources" || path.startsWith("sources/")) return "sources";
+  if (path === "library" || path.startsWith("library/")) return "library";
   if (path === "output" || path.startsWith("output/") || path === "preview" || path.startsWith("preview/")) return "output";
   return "channels";
 }
@@ -290,6 +295,7 @@ function setView() {
   const view = viewName();
   $("viewChannels").classList.toggle("hidden", view !== "channels");
   $("viewSources").classList.toggle("hidden", view !== "sources");
+  $("viewLibrary").classList.toggle("hidden", view !== "library");
   $("viewOutput").classList.toggle("hidden", view !== "output");
   $("channelActions").classList.toggle("hidden", view !== "channels");
   document.querySelectorAll("nav a[data-view]").forEach((a) => {
@@ -298,6 +304,7 @@ function setView() {
   const titles = {
     channels: ["Каналы", "Группы и каналы перетаскиваются за ручку слева. Поиск ищет по всей библиотеке."],
     sources: ["Источники", "Добавьте один или несколько плейлистов и гидов. Ссылки хранятся только на сервере."],
+    library: ["Видеотека", "Подключите VPortal и ключи, чтобы Lume получил фильмы и сериалы через Xtream."],
     output: ["Выход для Lume", "Скопируйте ссылки и при необходимости сохраните резервную копию правок."],
   };
   $("pageTitle").textContent = titles[view][0];
@@ -511,6 +518,10 @@ function renderOutput() {
   $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
   $("epgUrl").value = base ? base + "/epg.xml.gz" : "Укажите public_url";
   $("publicUrlHint").classList.toggle("hidden", !!base);
+  const vod = state.vod || {};
+  $("xtreamUrl").value = base || "Укажите public_url";
+  $("xtreamUser").value = vod.xtreamUsername || "portal";
+  $("xtreamPass").value = vod.xtreamPassword || "";
 }
 
 function render() {
@@ -520,6 +531,7 @@ function render() {
   renderGroups();
   renderChannels();
   renderSources();
+  renderVOD();
   renderOutput();
   renderJob();
   renderRebuildBanner();
@@ -890,8 +902,102 @@ document.querySelectorAll("nav a[data-view], #emptyChannels a").forEach((a) => {
 });
 window.addEventListener("popstate", render);
 
+function renderVOD() {
+  const vod = state.vod || {};
+  const cards = $("vodCards");
+  if (!cards) return;
+  cards.innerHTML = [
+    ["Фильмы", vod.movies || 0],
+    ["Сериалы", vod.series || 0],
+    ["Каталог", vod.updating ? "обновляется" : (vod.ready ? "готов" : "нет")],
+  ].map(([title, value]) => `<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><span class="text-sm text-slate-400">${title}</span><strong class="mt-1 block text-3xl font-semibold">${value}</strong></div>`).join("");
+}
+
+function applySettingsView(data) {
+  $("portalState").textContent = data.portalConfigured
+    ? "Сейчас задано: " + (data.portalMasked || data.portalHost)
+    : "Портал ещё не задан.";
+  $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
+  $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
+  $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
+}
+
+function showSettingsError(message) {
+  $("settingsError").textContent = message || "";
+  $("settingsError").classList.toggle("hidden", !message);
+  $("settingsOk").classList.add("hidden");
+}
+
+async function loadSettings() {
+  applySettingsView(await api("/api/settings"));
+}
+
+$("settingsForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  showSettingsError("");
+  try {
+    const data = await api("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        portalLink: $("portalLink").value.trim(),
+        tmdbApiKey: $("tmdbApiKey").value.trim(),
+        imdbApiKey: $("imdbApiKey").value.trim(),
+        kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+        clearTmdb: $("clearTmdb").checked,
+        clearImdb: $("clearImdb").checked,
+        clearKinopoisk: $("clearKinopoisk").checked,
+      }),
+    });
+    $("portalLink").value = "";
+    $("tmdbApiKey").value = "";
+    $("imdbApiKey").value = "";
+    $("kinopoiskApiKey").value = "";
+    $("clearTmdb").checked = false;
+    $("clearImdb").checked = false;
+    $("clearKinopoisk").checked = false;
+    applySettingsView(data);
+    $("settingsOk").classList.remove("hidden");
+  } catch (err) {
+    showSettingsError(err.message || "Не удалось сохранить настройки.");
+  }
+});
+
+$("checkBtn").addEventListener("click", async () => {
+  $("checkBtn").disabled = true;
+  showSettingsError("");
+  try {
+    const data = await api("/api/settings/check", {
+      method: "POST",
+      body: JSON.stringify({
+        tmdbApiKey: $("tmdbApiKey").value.trim(),
+        imdbApiKey: $("imdbApiKey").value.trim(),
+        kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+      }),
+    });
+    [["tmdb", "tmdbCheck"], ["imdb", "imdbCheck"], ["kinopoisk", "kinopoiskCheck"]].forEach(([key, id]) => {
+      const result = data[key] || {};
+      $(id).textContent = result.message || "не удалось проверить ключ";
+      $(id).className = result.ok ? "text-sm text-emerald-300" : "text-sm text-rose-300";
+    });
+  } catch (err) {
+    showSettingsError(err.message || "Не удалось проверить ключи.");
+  } finally {
+    $("checkBtn").disabled = false;
+  }
+});
+
+$("refreshVOD").addEventListener("click", async () => {
+  try {
+    await api("/api/vod/refresh", { method: "POST", body: "{}" });
+    toast("Каталог обновляется");
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
 load().catch((err) => {
   $("sideStats").textContent = err.message;
 }).finally(() => {
   pollStatus();
+  loadSettings().catch(() => showSettingsError("Не удалось загрузить настройки."));
 });

@@ -25,6 +25,17 @@ type config struct {
 	AdminPassword        string
 	PlaylistRefreshEvery time.Duration
 	EPGRefreshEvery      time.Duration
+	PortalLink           string
+	XtreamUsername       string
+	XtreamPassword       string
+	CatalogRefreshEvery  time.Duration
+	TMDBAPIKey           string
+	TMDBBaseURL          string
+	TMDBImageBase        string
+	IMDbAPIKey           string
+	OMDbBaseURL          string
+	KinopoiskAPIKey      string
+	KinopoiskBaseURL     string
 }
 
 type refreshStatus struct {
@@ -58,6 +69,7 @@ type persistStatus struct {
 
 type app struct {
 	cfg    config
+	cfgMu  sync.RWMutex
 	client *http.Client
 	logos  *logoCache
 
@@ -71,6 +83,22 @@ type app struct {
 	refreshMu sync.Mutex
 	epgMu     sync.Mutex
 	rebuildMu sync.Mutex
+
+	vodMu sync.RWMutex
+	cat   *catalog
+	vod   catalogStatus
+
+	tmdbMu sync.Mutex
+	tmdb   *tmdbCache
+
+	omdbMu sync.Mutex
+	omdb   *omdbCache
+
+	kinopoiskMu sync.Mutex
+	kinopoisk   *kinopoiskCache
+
+	posterMu sync.Mutex
+	posters  *posterCache
 }
 
 func main() {
@@ -116,6 +144,7 @@ func main() {
 		log.Fatal(err)
 	}
 	a.loadState()
+	a.startVOD()
 
 	if err := a.bootstrap(context.Background()); err != nil {
 		log.Printf("startup: %s", a.safeErr(err))
@@ -153,6 +182,13 @@ func loadConfig() (config, error) {
 		AdminPassword:        os.Getenv("ADMIN_PASSWORD"),
 		PlaylistRefreshEvery: 6 * time.Hour,
 		EPGRefreshEvery:      12 * time.Hour,
+		PortalLink:           strings.TrimSpace(os.Getenv("PORTAL_LINK")),
+		XtreamUsername:       envOr("XTREAM_USERNAME", "portal"),
+		XtreamPassword:       envOr("XTREAM_PASSWORD", "portal"),
+		CatalogRefreshEvery:  12 * time.Hour,
+		TMDBAPIKey:           strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
+		IMDbAPIKey:           strings.TrimSpace(os.Getenv("IMDB_API_KEY")),
+		KinopoiskAPIKey:      strings.TrimSpace(os.Getenv("KINOPOISK_API_KEY")),
 	}
 	if raw := strings.TrimSpace(os.Getenv("PLAYLIST_REFRESH_HOURS")); raw != "" {
 		hours, err := time.ParseDuration(raw + "h")
@@ -168,7 +204,23 @@ func loadConfig() (config, error) {
 		}
 		cfg.EPGRefreshEvery = hours
 	}
+	if raw := strings.TrimSpace(os.Getenv("CATALOG_REFRESH_HOURS")); raw != "" {
+		hours, err := time.ParseDuration(raw + "h")
+		if err != nil {
+			return cfg, fmt.Errorf("CATALOG_REFRESH_HOURS: %w", err)
+		}
+		cfg.CatalogRefreshEvery = hours
+	}
 	applyHAOptions(&cfg)
+	if cfg.XtreamUsername == "" {
+		cfg.XtreamUsername = "portal"
+	}
+	if cfg.XtreamPassword == "" {
+		cfg.XtreamPassword = "portal"
+	}
+	if cfg.CatalogRefreshEvery <= 0 {
+		cfg.CatalogRefreshEvery = 12 * time.Hour
+	}
 	return cfg, nil
 }
 

@@ -11,5 +11,26 @@ configuration:
   epg_refresh_hours:
     name: EPG refresh hours
     description: How often to reload the TV guide.
+  portal_link:
+    name: VPortal link
+    description: "Personal link like portal::[key:...]http://host/api/v1/. Used for movies and series."
+  xtream_username:
+    name: Xtream username
+    description: Username entered in Lume together with the server address.
+  xtream_password:
+    name: Xtream password
+    description: Xtream password for Lume.
+  catalog_refresh_hours:
+    name: Library refresh hours
+    description: How often to reload the movie and series catalog.
+  tmdb_api_key:
+    name: TMDB key
+    description: Optional key for episode stills and plots.
+  imdb_api_key:
+    name: IMDb / OMDb key
+    description: Optional OMDb key for episode stills.
+  kinopoisk_api_key:
+    name: Kinopoisk key
+    description: Optional key for series posters and descriptions.
 network:
-  8080/tcp: "Playlist, EPG and logos for Lume"
+  8080/tcp: "Playlist, EPG, logos and Xtream for Lume"

@@ -11,5 +11,26 @@ configuration:
   epg_refresh_hours:
     name: Обновление гида, часы
     description: Как часто перечитывать телегид.
+  portal_link:
+    name: Ссылка VPortal
+    description: "Личная ссылка вида portal::[key:...]http://host/api/v1/. Нужна для фильмов и сериалов."
+  xtream_username:
+    name: Логин Xtream
+    description: Логин, который указывается в Lume вместе с адресом сервера.
+  xtream_password:
+    name: Пароль Xtream
+    description: Пароль Xtream для Lume.
+  catalog_refresh_hours:
+    name: Обновление видеотеки, часы
+    description: Как часто перечитывать каталог фильмов и сериалов.
+  tmdb_api_key:
+    name: Ключ TMDB
+    description: Необязательный ключ для кадров и описаний серий.
+  imdb_api_key:
+    name: Ключ IMDb / OMDb
+    description: Необязательный ключ OMDb для кадров серий.
+  kinopoisk_api_key:
+    name: Ключ Кинопоиска
+    description: Необязательный ключ для постеров и описаний сериалов.
 network:
-  8080/tcp: "Плейлист, гид и логотипы для Lume"
+  8080/tcp: "Плейлист, гид, логотипы и Xtream для Lume"
