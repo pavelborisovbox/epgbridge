@@ -98,7 +98,7 @@ func (a *app) xtreamCategories(vod bool) []map[string]any {
 	var src []category
 	if a.cat != nil {
 		if vod {
-			src = a.cat.VODCategories
+			src = a.cat.vodCategories()
 		} else {
 			src = a.cat.SeriesCategories
 		}
@@ -120,9 +120,10 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 	if a.cat == nil {
 		return []map[string]any{}
 	}
-	out := make([]map[string]any, 0, len(a.cat.Movies))
+	movies := a.cat.vodMovies()
+	out := make([]map[string]any, 0, len(movies))
 	num := 1
-	for _, item := range a.cat.Movies {
+	for _, item := range movies {
 		if categoryID != "" && item.CategoryID != categoryID {
 			continue
 		}

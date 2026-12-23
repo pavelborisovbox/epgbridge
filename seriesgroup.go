@@ -153,7 +153,12 @@ func groupSeries(items []series) groupedCatalog {
 	}
 	byTitle := map[string][]series{}
 	var singles []series
+	var tvItems []series
 	for _, item := range items {
+		if item.TV {
+			tvItems = append(tvItems, item)
+			continue
+		}
 		card := parseSeriesCard(item.Name)
 		key := normalizeSeriesTitle(card.Title)
 		if card.SeasonStart == 0 || key == "" {
@@ -181,6 +186,10 @@ func groupSeries(items []series) groupedCatalog {
 			grouped.FID = grouped.ID
 			out.addGroup(grouped, sources, cluster)
 		}
+	}
+	for _, members := range groupTVShows(tvItems) {
+		grouped, sources := groupedTVSeries(append([]series(nil), members...))
+		out.addGroup(grouped, sources, members)
 	}
 	sort.Slice(out.Series, func(i, j int) bool {
 		if out.Series[i].Name == out.Series[j].Name {

@@ -28,6 +28,9 @@ type catalog struct {
 	GroupOf          map[string]string          `json:"-"`
 	SeriesParts      map[string][]series        `json:"-"`
 	GroupCategories  map[string]map[string]bool `json:"-"`
+	TVMovies         []movie                    `json:"-"`
+	VOD              []movie                    `json:"-"`
+	VODCats          []category                 `json:"-"`
 }
 
 type category struct {
@@ -66,6 +69,9 @@ type series struct {
 	Genre        string `json:"genre,omitempty"`
 	Trailer      string `json:"trailer,omitempty"`
 	Rating       string `json:"rating,omitempty"`
+	Duration     string `json:"duration,omitempty"`
+	DurationSec  int    `json:"durationSec,omitempty"`
+	TV           bool   `json:"tv,omitempty"`
 	LookupSeason int    `json:"-"`
 }
 
@@ -134,9 +140,103 @@ func (c *catalog) index() {
 	c.GroupOf = grouped.GroupOf
 	c.SeriesParts = grouped.Parts
 	c.GroupCategories = grouped.Categories
+	c.promoteTVSingles()
+	for _, item := range c.TVMovies {
+		c.MovieByID[item.ID] = item
+	}
 	for _, details := range c.SeriesInfo {
 		for _, ep := range details.Episodes {
 			c.EpisodeByID[ep.ID] = ep
+		}
+	}
+}
+
+func (c *catalog) vodMovies() []movie {
+	if c == nil {
+		return nil
+	}
+	if len(c.VOD) > 0 {
+		return c.VOD
+	}
+	return c.Movies
+}
+
+func (c *catalog) vodCategories() []category {
+	if c == nil {
+		return nil
+	}
+	if len(c.VODCats) > 0 {
+		return c.VODCats
+	}
+	return c.VODCategories
+}
+
+func movieFromTV(item series) movie {
+	return movie{
+		ID:          item.ID,
+		Name:        item.Name,
+		CategoryID:  item.CategoryID,
+		Icon:        item.Cover,
+		Plot:        item.Plot,
+		Year:        item.Year,
+		Duration:    item.Duration,
+		DurationSec: item.DurationSec,
+		Added:       item.Added,
+		FID:         firstNonEmpty(item.FID, item.ID),
+	}
+}
+
+func (c *catalog) promoteTVSingles() {
+	c.TVMovies = nil
+	c.VOD = append([]movie(nil), c.Movies...)
+	c.VODCats = append([]category(nil), c.VODCategories...)
+	if c.SeriesParts == nil {
+		return
+	}
+	keep := make([]series, 0, len(c.Grouped))
+	tvCat := category{}
+	for _, cat := range c.SeriesCategories {
+		if isTVCategory(cat.Name) {
+			tvCat = cat
+			break
+		}
+	}
+	for _, item := range c.Grouped {
+		parts := c.SeriesParts[item.ID]
+		if item.TV && len(parts) <= 1 {
+			src := item
+			if len(parts) == 1 {
+				src = parts[0]
+				src.Added = item.Added
+			}
+			card := movieFromTV(src)
+			if card.CategoryID == "" {
+				card.CategoryID = tvCat.ID
+			}
+			c.TVMovies = append(c.TVMovies, card)
+			delete(c.SeriesByID, item.ID)
+			delete(c.SeriesParts, item.ID)
+			delete(c.GroupCategories, item.ID)
+			for _, member := range parts {
+				delete(c.GroupOf, member.ID)
+			}
+			delete(c.GroupOf, item.ID)
+			continue
+		}
+		keep = append(keep, item)
+	}
+	c.Grouped = keep
+	c.VOD = append(c.VOD, c.TVMovies...)
+	if len(c.TVMovies) > 0 && tvCat.ID != "" {
+		found := false
+		for _, cat := range c.VODCats {
+			if cat.ID == tvCat.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.VODCats = append(c.VODCats, tvCat)
 		}
 	}
 }
@@ -159,9 +259,9 @@ func (a *app) loadCatalog() {
 	a.cat = &cat
 	a.vod.Ready = len(cat.Movies) > 0 || len(cat.Series) > 0
 	a.vod.UpdatedAt = cat.UpdatedAt
-	a.vod.Movies = len(cat.Movies)
+	a.vod.Movies = len(cat.vodMovies())
 	a.vod.Series = len(cat.Grouped)
-	a.vod.Categories = len(cat.VODCategories) + len(cat.SeriesCategories)
+	a.vod.Categories = len(cat.vodCategories()) + len(cat.SeriesCategories)
 	a.vodMu.Unlock()
 	if stripped || dated {
 		_ = a.saveCatalog(&cat)
@@ -243,8 +343,13 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 		switch kind {
 		case "series":
 			next.SeriesCategories = append(next.SeriesCategories, cat)
+			tv := isTVCategory(item.Title)
 			for _, row := range items {
-				if row.Type != "multistream" && row.Type != "category" {
+				if tv {
+					if row.Type != "stream" {
+						continue
+					}
+				} else if row.Type != "multistream" && row.Type != "category" {
 					continue
 				}
 				id := itemFID(row)
@@ -252,7 +357,7 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 					continue
 				}
 				seriesSeen[id] = true
-				next.Series = append(next.Series, series{
+				card := series{
 					ID:         id,
 					Name:       strings.TrimSpace(row.Title),
 					CategoryID: fid,
@@ -260,7 +365,13 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 					Plot:       strings.TrimSpace(row.Description),
 					Year:       row.Year.String(),
 					FID:        id,
-				})
+					TV:         tv,
+				}
+				if tv {
+					card.Duration = row.Duration.String()
+					card.DurationSec = parseDuration(row.Duration.String())
+				}
+				next.Series = append(next.Series, card)
 			}
 		default:
 			next.VODCategories = append(next.VODCategories, cat)
@@ -300,9 +411,9 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 	a.vod.Error = ""
 	a.vod.UpdatedAt = next.UpdatedAt
 	a.vod.NextAt = time.Now().Add(a.cfg.CatalogRefreshEvery)
-	a.vod.Movies = len(next.Movies)
+	a.vod.Movies = len(next.vodMovies())
 	a.vod.Series = len(next.Grouped)
-	a.vod.Categories = len(next.VODCategories) + len(next.SeriesCategories)
+	a.vod.Categories = len(next.vodCategories()) + len(next.SeriesCategories)
 	a.vodMu.Unlock()
 	return nil
 }
@@ -334,6 +445,9 @@ func (a *app) seriesDetails(ctx context.Context, seriesID string) (seriesDetails
 	}
 	if len(parts) == 0 {
 		parts = []series{info}
+	}
+	if info.TV {
+		return tvSeriesDetails(info, parts), nil
 	}
 
 	details := seriesDetails{Info: info}
@@ -528,7 +642,7 @@ func classifyItems(title string, items []portalItem) string {
 		return "series"
 	}
 	lower := strings.ToLower(title)
-	if strings.Contains(lower, "сериал") || strings.Contains(lower, "series") {
+	if strings.Contains(lower, "сериал") || strings.Contains(lower, "series") || isTVCategory(title) {
 		return "series"
 	}
 	return "vod"

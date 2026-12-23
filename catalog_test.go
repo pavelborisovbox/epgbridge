@@ -9,6 +9,9 @@ func TestClassifyAndSkip(t *testing.T) {
 	if classifyItems("фильмы", []portalItem{{Type: "stream"}}) != "vod" {
 		t.Fatal("vod category")
 	}
+	if classifyItems("Телепередачи", []portalItem{{Type: "stream"}}) != "series" {
+		t.Fatal("tv category")
+	}
 	if !skipCategory("Продолжить просмотр") {
 		t.Fatal("continue watching should be skipped")
 	}
