@@ -59,6 +59,7 @@ type series struct {
 	Backdrop     string `json:"backdrop,omitempty"`
 	Plot         string `json:"plot"`
 	Year         string `json:"year"`
+	Added        string `json:"added,omitempty"`
 	FID          string `json:"fid"`
 	Cast         string `json:"cast,omitempty"`
 	Director     string `json:"director,omitempty"`
@@ -117,6 +118,7 @@ func newCatalog() *catalog {
 }
 
 func (c *catalog) index() {
+	c.stampAddedFromFID()
 	c.MovieByID = make(map[string]movie, len(c.Movies))
 	c.SeriesByID = make(map[string]series, len(c.Series))
 	c.EpisodeByID = map[string]episode{}
@@ -151,6 +153,7 @@ func (a *app) loadCatalog() {
 		return
 	}
 	stripped := cat.stripSecretURLs(a.portalKey())
+	dated := cat.stampAddedFromFID()
 	cat.index()
 	a.vodMu.Lock()
 	a.cat = &cat
@@ -160,7 +163,7 @@ func (a *app) loadCatalog() {
 	a.vod.Series = len(cat.Grouped)
 	a.vod.Categories = len(cat.VODCategories) + len(cat.SeriesCategories)
 	a.vodMu.Unlock()
-	if stripped {
+	if stripped || dated {
 		_ = a.saveCatalog(&cat)
 	}
 }
@@ -446,7 +449,6 @@ func movieFromItem(base, categoryID string, item portalItem) movie {
 		Year:        item.Year.String(),
 		Duration:    item.Duration.String(),
 		DurationSec: parseDuration(item.Duration.String()),
-		Added:       strconv.FormatInt(time.Now().Unix(), 10),
 		FID:         id,
 	}
 }
@@ -657,4 +659,55 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func addedFromFID(fid string) string {
+	n, err := strconv.ParseInt(strings.TrimSpace(fid), 10, 64)
+	if err != nil || n <= 0 || n > 9_999_999_999 {
+		return ""
+	}
+	return fmt.Sprintf("%010d", n)
+}
+
+func seriesAddedValue(item series) string {
+	if value := addedFromFID(item.FID); value != "" {
+		return value
+	}
+	if value := addedFromFID(item.ID); value != "" {
+		return value
+	}
+	return addedFromFID(item.Added)
+}
+
+func latestSeriesAdded(items []series) string {
+	best := ""
+	for _, item := range items {
+		value := seriesAddedValue(item)
+		if value > best {
+			best = value
+		}
+	}
+	return best
+}
+
+func (c *catalog) stampAddedFromFID() bool {
+	if c == nil {
+		return false
+	}
+	changed := false
+	for i := range c.Movies {
+		added := addedFromFID(firstNonEmpty(c.Movies[i].FID, c.Movies[i].ID))
+		if c.Movies[i].Added != added {
+			c.Movies[i].Added = added
+			changed = true
+		}
+	}
+	for i := range c.Series {
+		added := addedFromFID(firstNonEmpty(c.Series[i].FID, c.Series[i].ID))
+		if c.Series[i].Added != added {
+			c.Series[i].Added = added
+			changed = true
+		}
+	}
+	return changed
 }

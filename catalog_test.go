@@ -57,6 +57,33 @@ func TestFillEpisodeArtworkUsesSeriesCover(t *testing.T) {
 	}
 }
 
+func TestStampAddedFromFIDUsesPortalOrder(t *testing.T) {
+	cat := newCatalog()
+	cat.Movies = []movie{
+		{ID: "149603", FID: "149603", Added: "1798020036"},
+		{ID: "28459", FID: "28459", Added: "1798020036"},
+	}
+	cat.Series = []series{
+		{ID: "149548", FID: "149548", Year: "2025"},
+		{ID: "132523", FID: "132523", Year: "2019"},
+	}
+	if !cat.stampAddedFromFID() {
+		t.Fatal("expected fid stamps")
+	}
+	if cat.Movies[0].Added != "0000149603" || cat.Movies[1].Added != "0000028459" {
+		t.Fatalf("movie added = %q %q", cat.Movies[0].Added, cat.Movies[1].Added)
+	}
+	if cat.Series[0].Added != "0000149548" || cat.Series[1].Added != "0000132523" {
+		t.Fatalf("series added = %q %q", cat.Series[0].Added, cat.Series[1].Added)
+	}
+	if cat.Movies[0].Added <= cat.Movies[1].Added {
+		t.Fatal("higher fid should sort as newer")
+	}
+	if cat.stampAddedFromFID() {
+		t.Fatal("fid stamps should stay stable")
+	}
+}
+
 func TestStripSecretURLs(t *testing.T) {
 	cat := newCatalog()
 	cat.Movies = []movie{{ID: "1", FallbackURL: "http://cdn.example/vod/secret-key/film.m3u8"}}

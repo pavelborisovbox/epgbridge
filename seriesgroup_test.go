@@ -23,10 +23,10 @@ func TestParseSeriesCard(t *testing.T) {
 
 func TestGroupSeriesMergesSeasons(t *testing.T) {
 	grouped := groupSeries([]series{
-		{ID: "97207", Name: "Укрытие. Сезон 1.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
-		{ID: "98256", Name: "Укрытие. Сезон 1.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
-		{ID: "122812", Name: "Укрытие. Сезон 2.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
-		{ID: "143123", Name: "Укрытие. Сезон 3.", Year: "2026", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
+		{ID: "97207", FID: "97207", Name: "Укрытие. Сезон 1.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
+		{ID: "98256", FID: "98256", Name: "Укрытие. Сезон 1.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
+		{ID: "122812", FID: "122812", Name: "Укрытие. Сезон 2.", Year: "2023", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
+		{ID: "143123", FID: "143123", Name: "Укрытие. Сезон 3.", Year: "2026", Plot: "бункер глубиной 144 этажа", CategoryID: "2"},
 	})
 	if len(grouped.Series) != 1 {
 		t.Fatalf("series = %#v", grouped.Series)
@@ -34,6 +34,9 @@ func TestGroupSeriesMergesSeasons(t *testing.T) {
 	item := grouped.Series[0]
 	if item.Name != "Укрытие" || item.ID != "97207" || item.Year != "2023" || item.LookupSeason != 0 {
 		t.Fatalf("grouped = %#v", item)
+	}
+	if item.Added != "0000143123" {
+		t.Fatalf("grouped added = %q", item.Added)
 	}
 	if grouped.GroupOf["98256"] != "97207" || grouped.GroupOf["143123"] != "97207" {
 		t.Fatalf("alias = %#v", grouped.GroupOf)

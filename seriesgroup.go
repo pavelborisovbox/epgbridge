@@ -197,6 +197,7 @@ func groupSeries(items []series) groupedCatalog {
 }
 
 func (g *groupedCatalog) addGroup(item series, sources, members []series) {
+	item.Added = latestSeriesAdded(members)
 	g.Series = append(g.Series, item)
 	g.ByID[item.ID] = item
 	g.Parts[item.ID] = append([]series(nil), sources...)

@@ -12,8 +12,8 @@ func testApp() *app {
 	cat := newCatalog()
 	cat.VODCategories = []category{{ID: "10", Name: "фильмы"}}
 	cat.SeriesCategories = []category{{ID: "20", Name: "сериалы"}}
-	cat.Movies = []movie{{ID: "101", FID: "101", Name: "Film", CategoryID: "10", Icon: "http://img/1.jpg", Added: "1"}}
-	cat.Series = []series{{ID: "202", FID: "202", Name: "Show", CategoryID: "20", Cover: "http://img/2.jpg"}}
+	cat.Movies = []movie{{ID: "101", FID: "101", Name: "Film", CategoryID: "10", Icon: "http://img/1.jpg"}}
+	cat.Series = []series{{ID: "202", FID: "202", Name: "Show", CategoryID: "20", Cover: "http://img/2.jpg", Year: "2024"}}
 	cat.SeriesInfo = map[string]seriesDetails{
 		"202": {
 			Info: cat.Series[0],
@@ -61,6 +61,20 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	if len(movies) != 1 || movies[0]["container_extension"] != "m3u8" {
 		t.Fatalf("movies = %#v", movies)
 	}
+	if movies[0]["added"] != "0000000101" {
+		t.Fatalf("movie added = %#v", movies[0]["added"])
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_series", nil)
+	rec = httptest.NewRecorder()
+	a.handlePlayerAPI(rec, req)
+	var shows []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &shows); err != nil {
+		t.Fatal(err)
+	}
+	if len(shows) != 1 || shows[0]["last_modified"] != "0000000202" || shows[0]["releaseDate"] != "2024" {
+		t.Fatalf("series = %#v", shows)
+	}
 
 	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_series_info&series_id=202", nil)
 	rec = httptest.NewRecorder()
@@ -77,6 +91,13 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	epInfo := ep["info"].(map[string]any)
 	if epInfo["movie_image"] != "" {
 		t.Fatalf("episode preview = %#v", epInfo["movie_image"])
+	}
+	if ep["added"] != "0000000202" {
+		t.Fatalf("episode added = %#v", ep["added"])
+	}
+	infoBlock := info["info"].(map[string]any)
+	if infoBlock["last_modified"] != "0000000202" {
+		t.Fatalf("series last_modified = %#v", infoBlock["last_modified"])
 	}
 }
 
