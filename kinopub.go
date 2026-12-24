@@ -474,30 +474,41 @@ func (k *kinoClient) refreshCatalog(force bool) {
 	wantFresh := !force && k.autoFresh != nil && k.autoFresh() && time.Now().After(k.nextVOD)
 	k.mu.Unlock()
 
-	next, err := k.channels()
-	if err == nil {
+	next, chErr := k.channels()
+	var err error
+	if chErr == nil {
 		k.mu.Lock()
 		next.vod = k.data.vod
 		k.data = next
 		k.mu.Unlock()
-		if err := k.refreshTop(force); err != nil {
-			log.Printf("kinopub: топ-подборки не обновлены: %s", err)
-		}
-		if force || wantFresh {
-			var v *kinoVOD
-			if force {
-				v, err = k.videos()
-			} else {
-				v, err = k.syncFreshAll()
-			}
-			if err == nil {
-				k.mu.Lock()
-				k.data.vod = v
-				k.shows = map[string]seriesDetails{}
-				k.nextVOD = time.Now().Add(kinoFreshEvery)
-				k.mu.Unlock()
+	} else if errors.Is(chErr, errKinoAccess) {
+		err = chErr
+	}
+	if err == nil {
+		if topErr := k.refreshTop(force); topErr != nil {
+			log.Printf("kinopub: топ-подборки не обновлены: %s", topErr)
+			if errors.Is(topErr, errKinoAccess) {
+				err = topErr
 			}
 		}
+	}
+	if err == nil && (force || wantFresh) {
+		var v *kinoVOD
+		if force {
+			v, err = k.videos()
+		} else {
+			v, err = k.syncFreshAll()
+		}
+		if err == nil {
+			k.mu.Lock()
+			k.data.vod = v
+			k.shows = map[string]seriesDetails{}
+			k.nextVOD = time.Now().Add(kinoFreshEvery)
+			k.mu.Unlock()
+		}
+	}
+	if err == nil && chErr != nil && !force && !wantFresh {
+		err = chErr
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -821,6 +832,15 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 		progCopy[kind] = st
 	}
 	k.mu.Lock()
+	if k.data.vod != nil && k.data.vod.topAt.After(v.topAt) && hasCompleteTop(k.data.vod.topIDs) {
+		v.topIDs = make(map[string][]string, len(k.data.vod.topIDs))
+		for key, ids := range k.data.vod.topIDs {
+			v.topIDs[key] = append([]string(nil), ids...)
+		}
+		v.topAt = k.data.vod.topAt
+		v.rebuildCategories()
+		snap = v.clone()
+	}
 	k.data.vod = snap
 	k.progress = progCopy
 	k.mu.Unlock()
@@ -868,6 +888,15 @@ func (k *kinoClient) videos() (*kinoVOD, error) {
 	return v.clone(), nil
 }
 
+func hasCompleteTop(top map[string][]string) bool {
+	for _, key := range []string{"movie:fresh", "movie:popular", "serial:fresh", "serial:popular"} {
+		if len(top[key]) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // refreshTop asks KinoPub for its own top-30 lists (fresh and popular) for
 // movies and series, adds any missing titles to the catalog, and stores the
 // ordered IDs so the Новинки and Популярное categories match the site.
@@ -880,7 +909,7 @@ func (k *kinoClient) refreshTop(force bool) error {
 		progress[kind] = st
 	}
 	k.mu.RUnlock()
-	if !force && len(v.topIDs) > 0 && time.Since(v.topAt) < kinoTopEvery {
+	if !force && hasCompleteTop(v.topIDs) && time.Since(v.topAt) < kinoTopEvery {
 		return nil
 	}
 
@@ -984,13 +1013,29 @@ func (a *app) handleKinoBackup(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		moviesCount := len(cached.Movies)
+		seriesCount := len(cached.Series)
+		topUpdated := false
+		topErr := ""
 		if k := a.kinoSource(); k != nil {
 			k.loadCache()
+			if err := k.refreshTop(true); err != nil {
+				topErr = err.Error()
+				log.Printf("kinopub: топ-подборки после загрузки базы не обновлены: %s", err)
+			} else {
+				topUpdated = true
+			}
+			if snap := k.snapshot().vod; snap != nil {
+				moviesCount = len(snap.movies)
+				seriesCount = len(snap.series)
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":     true,
-			"movies": len(cached.Movies),
-			"series": len(cached.Series),
+			"ok":         true,
+			"movies":     moviesCount,
+			"series":     seriesCount,
+			"topUpdated": topUpdated,
+			"topError":   topErr,
 		})
 	default:
 		http.Error(w, "method", http.StatusMethodNotAllowed)

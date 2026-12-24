@@ -1169,7 +1169,11 @@ $("kinopubImportForm").addEventListener("submit", async (event) => {
       headers: { "Content-Type": "application/json" },
       body: await file.text(),
     });
-    $("kinopubImportStatus").textContent = `Загружено: ${res.movies} фильмов, ${res.series} сериалов.`;
+    $("kinopubImportStatus").textContent = res.topError
+      ? `Загружено: ${res.movies} фильмов, ${res.series} сериалов. Новинки и популярное не обновились: ${res.topError}`
+      : res.topUpdated
+        ? `Загружено: ${res.movies} фильмов, ${res.series} сериалов. Новинки и популярное обновлены.`
+        : `Загружено: ${res.movies} фильмов, ${res.series} сериалов.`;
     $("kinopubImportFile").value = "";
     pollStatus();
   } catch (err) {

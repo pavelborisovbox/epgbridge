@@ -390,3 +390,69 @@ func TestKinoTopLists(t *testing.T) {
 		t.Fatalf("movie categories=%d, want 3", len(vod.movieCats))
 	}
 }
+
+func TestKinoBackupRefreshesTopLists(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kind := r.URL.Query().Get("type")
+		switch {
+		case r.URL.Path == "/v1/items/fresh" && kind == "movie":
+			fmt.Fprint(w, `{"items":[{"id":20,"title":"Fresh Film","year":2026}],"pagination":{}}`)
+		case r.URL.Path == "/v1/items/popular" && kind == "movie":
+			fmt.Fprint(w, `{"items":[{"id":30,"title":"Popular Film","year":2025}],"pagination":{}}`)
+		case r.URL.Path == "/v1/items/fresh" && kind == "serial":
+			fmt.Fprint(w, `{"items":[{"id":40,"title":"Fresh Show","year":2026}],"pagination":{}}`)
+		case r.URL.Path == "/v1/items/popular" && kind == "serial":
+			fmt.Fprint(w, `{"items":[{"id":50,"title":"Popular Show","year":2025}],"pagination":{}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+
+	dir := t.TempDir()
+	a := testApp()
+	a.cfg.DataDir = dir
+	a.kino = &kinoClient{
+		origin: api.URL, access: "x", api: api.Client(),
+		ctx: context.Background(), cachePath: filepath.Join(dir, "kinopub.json"),
+	}
+
+	backupPayload, err := json.Marshal(kinoCache{
+		Movies: []movie{{ID: kinoID("movie", "10"), FID: "10", Name: "Archive Film", Year: "2020"}},
+		Series: []series{{ID: kinoID("series", "11"), FID: "11", Name: "Archive Show", Year: "2020"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	a.handleKinoBackup(rec, httptest.NewRequest(http.MethodPost, "/api/kinopub/backup", strings.NewReader(string(backupPayload))))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK         bool   `json:"ok"`
+		Movies     int    `json:"movies"`
+		Series     int    `json:"series"`
+		TopUpdated bool   `json:"topUpdated"`
+		TopError   string `json:"topError"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || !resp.TopUpdated || resp.TopError != "" || resp.Movies != 3 || resp.Series != 3 {
+		t.Fatalf("unexpected backup response: %+v", resp)
+	}
+	vod := a.kino.snapshot().vod
+	if len(vod.freshMovies) != 1 || vod.freshMovies[0].Name != "Fresh Film" {
+		t.Fatalf("fresh movies = %+v", vod.freshMovies)
+	}
+	if len(vod.popMovies) != 1 || vod.popMovies[0].Name != "Popular Film" {
+		t.Fatalf("popular movies = %+v", vod.popMovies)
+	}
+	if len(vod.freshSeries) != 1 || vod.freshSeries[0].Name != "Fresh Show" {
+		t.Fatalf("fresh series = %+v", vod.freshSeries)
+	}
+	if len(vod.popSeries) != 1 || vod.popSeries[0].Name != "Popular Show" {
+		t.Fatalf("popular series = %+v", vod.popSeries)
+	}
+}
