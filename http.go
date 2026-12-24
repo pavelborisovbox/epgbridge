@@ -44,6 +44,8 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/live/", a.handlePlayback)
 	mux.HandleFunc("/movie/", a.handlePlayback)
 	mux.HandleFunc("/series/", a.handlePlayback)
+	mux.HandleFunc("/uspeh/", a.handlePlayback)
+	mux.HandleFunc("/kinopub/", a.handlePlayback)
 
 	mux.HandleFunc("/login", a.handleLogin)
 	mux.HandleFunc("/", a.protect(a.handleIndex))
@@ -55,6 +57,9 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/vod/refresh", a.protect(a.handleVODRefresh))
 	mux.HandleFunc("/api/settings", a.protect(a.handleSettingsAPI))
 	mux.HandleFunc("/api/settings/check", a.protect(a.handleSettingsCheck))
+	mux.HandleFunc("/api/kinopub/auth", a.protect(a.handleKinoAuth))
+	mux.HandleFunc("/api/kinopub/refresh", a.protect(a.handleKinoRefresh))
+	mux.HandleFunc("/api/kinopub/backup", a.protect(a.handleKinoBackup))
 	mux.HandleFunc("/api/library", a.protect(a.handleLibrary))
 	mux.HandleFunc("/api/sources", a.protect(a.handleSources))
 	mux.HandleFunc("/api/sources/update", a.protect(a.handleSourceUpdate))
@@ -182,7 +187,7 @@ func (a *app) handlePlaylist(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 
-	if a.cfg.PublicURL != "" && fileExists(a.playlistOut()) {
+	if a.currentConfig().PublicURL != "" && fileExists(a.playlistOut()) {
 		http.ServeFile(w, r, a.playlistOut())
 		return
 	}
@@ -275,11 +280,19 @@ func (a *app) handleVODRefresh(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	go func() {
-		if err := a.refreshCatalog(context.Background()); err != nil {
-			log.Printf("catalog refresh: %s", a.safeErr(err))
-		}
-	}()
+	if u := a.uspehSource(); u != nil {
+		go u.refresh(true)
+	}
+	if k := a.kinoSource(); k != nil {
+		go k.refreshCatalog(true)
+	}
+	if a.currentConfig().portalActive() {
+		go func() {
+			if err := a.refreshCatalog(context.Background()); err != nil {
+				log.Printf("catalog refresh: %s", a.safeErr(err))
+			}
+		}()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

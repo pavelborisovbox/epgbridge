@@ -50,6 +50,7 @@ type movie struct {
 	DurationSec int    `json:"durationSec"`
 	Rating      string `json:"rating"`
 	Added       string `json:"added"`
+	Genre       string `json:"genre,omitempty"`
 	FID         string `json:"fid"`
 	FallbackURL string `json:"fallbackUrl,omitempty"`
 }
@@ -285,6 +286,33 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
 
+	a.cfgMu.Lock()
+	if !a.cfg.portalActive() {
+		a.cfgMu.Unlock()
+		return nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	a.cancelPortalRefresh = cancel
+	a.cfgMu.Unlock()
+	defer func() {
+		cancel()
+		a.cfgMu.Lock()
+		a.cancelPortalRefresh = nil
+		a.cfgMu.Unlock()
+	}()
+
+	err := a.fetchCatalog(ctx)
+	if ctx.Err() != nil {
+		a.setStatus(func(st *catalogStatus) {
+			st.Updating = false
+			st.Stage, st.Detail, st.Error = "", "", ""
+		})
+		return nil
+	}
+	return err
+}
+
+func (a *app) fetchCatalog(ctx context.Context) error {
 	a.setStatus(func(st *catalogStatus) {
 		st.Updating = true
 		st.Stage = "connect"
@@ -396,6 +424,9 @@ func (a *app) refreshCatalog(ctx context.Context) error {
 	a.vodMu.RUnlock()
 	next.index()
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := a.saveCatalog(next); err != nil {
 		a.failRefresh(err)
 		return err
@@ -429,16 +460,17 @@ func (a *app) failRefresh(err error) {
 
 func (a *app) seriesDetails(ctx context.Context, seriesID string) (seriesDetails, error) {
 	a.vodMu.RLock()
-	if a.cat == nil {
+	cat := a.visibleCatalogLocked()
+	if cat == nil {
 		a.vodMu.RUnlock()
 		return seriesDetails{}, fmt.Errorf("series not found")
 	}
 	groupID := seriesID
-	if mapped := a.cat.GroupOf[seriesID]; mapped != "" {
+	if mapped := cat.GroupOf[seriesID]; mapped != "" {
 		groupID = mapped
 	}
-	info, ok := a.cat.SeriesByID[groupID]
-	parts := append([]series(nil), a.cat.SeriesParts[groupID]...)
+	info, ok := cat.SeriesByID[groupID]
+	parts := append([]series(nil), cat.SeriesParts[groupID]...)
 	a.vodMu.RUnlock()
 	if !ok {
 		return seriesDetails{}, fmt.Errorf("series not found")
@@ -709,7 +741,11 @@ func parseDuration(value string) int {
 }
 
 func (a *app) portal() (*portalClient, error) {
-	link, err := parsePortalLink(a.currentConfig().PortalLink)
+	cfg := a.currentConfig()
+	if cfg.PortalDisabled {
+		return nil, fmt.Errorf("VPortal отключён")
+	}
+	link, err := parsePortalLink(cfg.PortalLink)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>epgbridge</title>
   <link rel="stylesheet" href="static/app.css">
+  <link rel="stylesheet" href="static/catalog-switch.css">
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
   <div class="grid min-h-screen lg:grid-cols-[15rem_minmax(0,1fr)]">
@@ -165,13 +166,77 @@
         <div class="mb-4 grid gap-3 sm:grid-cols-3" id="vodCards"></div>
         <form id="settingsForm" class="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
           <div>
-            <h2 class="text-lg font-semibold">VPortal и ключи</h2>
-            <p class="mt-1 text-sm text-slate-400">Ссылка портала и ключи хранятся только в данных аддона и на странице не показываются.</p>
+            <h2 id="catalogSources" class="text-lg font-semibold">Источники в Lume, порталы и ключи</h2>
+            <p class="mt-1 text-sm text-slate-400">Включите источник, чтобы показать и настроить его. Переключатели действуют сразу, настройки и кэш сохраняются. Оставьте поле пустым, чтобы сохранить текущие данные доступа.</p>
           </div>
-          <label class="grid gap-1 text-sm text-slate-300">Ссылка VPortal
-            <input id="portalLink" autocomplete="off" placeholder="portal::[key:...]http://host/api/v1/" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-          </label>
-          <p id="portalState" class="text-sm text-slate-400">Портал ещё не задан.</p>
+          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+            <h3 class="text-sm font-medium text-slate-200">Адрес и доступ для Lume</h3>
+            <label class="grid gap-1 text-sm text-slate-300">Публичный адрес сервера
+              <input id="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://10.0.1.100:8080" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            </label>
+            <p class="text-sm text-slate-400">Этот адрес попадёт в плейлист, гид и логотипы. Для Android лучше указать IP, если приставка не открывает локальное имя.</p>
+            <label class="grid gap-1 text-sm text-slate-300">Логин Xtream
+              <input id="xtreamUsername" type="text" autocomplete="off" spellcheck="false" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            </label>
+            <label class="grid gap-1 text-sm text-slate-300">Пароль Xtream
+              <input id="xtreamPassword" type="password" autocomplete="off" placeholder="пароль сохранён, введите новый чтобы заменить" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            </label>
+          </div>
+          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+            <label class="catalog-switch">
+              <span>VPortal</span>
+              <span id="portalSwitchState" aria-hidden="true">Загрузка…</span>
+              <input id="portalEnabled" type="checkbox" role="switch">
+            </label>
+            <div id="portalFields" class="hidden gap-2">
+              <label class="grid gap-1 text-sm text-slate-300">Ссылка VPortal
+                <input id="portalLink" type="password" autocomplete="off" placeholder="Вставьте ссылку VPortal" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <p id="portalState" class="text-sm text-slate-400">Портал ещё не задан.</p>
+            </div>
+          </div>
+          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+            <label class="catalog-switch">
+              <span>Успех ТВ</span>
+              <span id="uspehSwitchState" aria-hidden="true">Загрузка…</span>
+              <input id="uspehEnabled" type="checkbox" role="switch">
+            </label>
+            <div id="uspehFields" class="hidden gap-2">
+              <label class="grid gap-1 text-sm text-slate-300">Адрес портала Успех ТВ (MAG)
+                <input id="uspehUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="uspehUrlHint" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <p id="uspehUrlHint" class="text-sm text-slate-400">Укажите HTTPS-адрес без пути. При смене адреса введите токен заново.</p>
+              <label class="grid gap-1 text-sm text-slate-300">Токен Успех ТВ (MAG)
+                <input id="uspehToken" type="password" autocomplete="off" maxlength="512" spellcheck="false" placeholder="Токен из личного кабинета" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <p id="uspehState" role="status" class="text-sm text-slate-400">Каналы, фильмы и сериалы появятся в Xtream после синхронизации.</p>
+              <label id="clearUspehRow" class="hidden items-center gap-2 text-sm text-slate-300"><input id="clearUspeh" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить токен Успех ТВ при сохранении</label>
+            </div>
+          </div>
+          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+            <label class="catalog-switch">
+              <span>КиноПаб</span>
+              <span id="kinopubSwitchState" aria-hidden="true">Загрузка…</span>
+              <input id="kinopubEnabled" type="checkbox" role="switch">
+            </label>
+            <div id="kinopubFields" class="hidden gap-2">
+              <label class="grid gap-1 text-sm text-slate-300">Client ID КиноПаб
+                <input id="kinopubClientId" type="text" autocomplete="off" spellcheck="false" placeholder="client_id своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <label class="grid gap-1 text-sm text-slate-300">Client secret КиноПаб
+                <input id="kinopubClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="client_secret своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <p class="text-sm text-slate-400">Ключи выдаёт поддержка КиноПаб на <span class="text-slate-200">support@example</span>. После сохранения нажмите «Получить код» и подтвердите устройство на device.example/confirm.</p>
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <button id="kinopubConnect" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Получить код</button>
+                <button id="kinopubRefresh" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Запустить обновление</button>
+              </div>
+              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="kinopubAutoFresh" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Включить автообновление новинок</label>
+              <p id="kinopubAuth" role="status" class="text-sm text-slate-400">КиноПаб ещё не подключён.</p>
+              <p id="kinopubState" role="status" class="text-sm text-slate-400">Фильмы, сериалы и ТВ появятся в Xtream после синхронизации.</p>
+              <label id="clearKinopubRow" class="hidden items-center gap-2 text-sm text-slate-300"><input id="clearKinopub" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключи и токены КиноПаб при сохранении</label>
+            </div>
+          </div>
           <label class="grid gap-1 text-sm text-slate-300">Ключ TMDB
             <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
           </label>
@@ -238,6 +303,16 @@
             <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Загрузить library.json</button>
           </form>
           <p class="mt-2 text-sm text-slate-400" id="restoreStatus"></p>
+          <div class="mt-4 border-t border-slate-800 pt-4">
+            <h3 class="text-base font-semibold">База КиноПаб (kinopub.json)</h3>
+            <p class="mt-1 text-sm text-slate-400">Экспорт и импорт кэша фильмов, сериалов и прогресса докачки.</p>
+            <a class="mt-3 inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800" href="api/kinopub/backup" download="kinopub.json">Скачать kinopub.json</a>
+            <form id="kinopubImportForm" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input id="kinopubImportFile" type="file" accept="application/json,.json" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-slate-100">
+              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Загрузить kinopub.json</button>
+            </form>
+            <p class="mt-2 text-sm text-slate-400" id="kinopubImportStatus"></p>
+          </div>
         </article>
       </section>
     </div>

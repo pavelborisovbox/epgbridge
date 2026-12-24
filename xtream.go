@@ -47,6 +47,18 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.xtreamVODInfo(id))
 	case "get_series_info":
 		id := firstNonEmpty(r.Form.Get("series_id"), r.URL.Query().Get("series_id"))
+		if v := a.uspehSource().snapshot().vod; v != nil {
+			if show, ok := v.shows[id]; ok {
+				writeJSON(w, http.StatusOK, a.xtreamSeriesInfo(show.details()))
+				return
+			}
+		}
+		if k := a.kinoSource(); k != nil {
+			if details, err := k.seriesDetails(id); err == nil {
+				writeJSON(w, http.StatusOK, a.xtreamSeriesInfo(details))
+				return
+			}
+		}
 		details, err := a.seriesDetails(r.Context(), id)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{"seasons": []any{}, "info": map[string]any{}, "episodes": map[string]any{}})
@@ -93,14 +105,34 @@ func (a *app) accountInfo(r *http.Request, user, pass string) map[string]any {
 }
 
 func (a *app) xtreamCategories(vod bool) []map[string]any {
+	extra := a.uspehSource().snapshot().vod
+	kino := a.kinoSource().snapshot().vod
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	var src []category
-	if a.cat != nil {
+	if cat := a.visibleCatalogLocked(); cat != nil {
 		if vod {
-			src = a.cat.vodCategories()
+			src = cat.vodCategories()
 		} else {
-			src = a.cat.SeriesCategories
+			src = cat.SeriesCategories
+		}
+	}
+	if extra != nil {
+		kind := ""
+		if vod && len(extra.movies) > 0 {
+			kind = "movie"
+		} else if !vod && len(extra.series) > 0 {
+			kind = "series"
+		}
+		if kind != "" {
+			src = append(src[:len(src):len(src)], category{ID: uspehID("category", kind), Name: uspehName})
+		}
+	}
+	if kino != nil {
+		if vod {
+			src = append(src[:len(src):len(src)], kino.movieCats...)
+		} else {
+			src = append(src[:len(src):len(src)], kino.seriesCats...)
 		}
 	}
 	out := make([]map[string]any, 0, len(src))
@@ -115,12 +147,19 @@ func (a *app) xtreamCategories(vod bool) []map[string]any {
 }
 
 func (a *app) xtreamMovies(categoryID string) []map[string]any {
+	extra := a.uspehSource().snapshot().vod
+	kino := a.kinoSource().snapshot().vod
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
-	if a.cat == nil {
-		return []map[string]any{}
+	movies := a.visibleCatalogLocked().vodMovies()
+	if extra != nil {
+		movies = append(movies[:len(movies):len(movies)], extra.movies...)
 	}
-	movies := a.cat.vodMovies()
+	if kino != nil {
+		movies = append(movies[:len(movies):len(movies)], kino.freshMovies...)
+		movies = append(movies, kino.popMovies...)
+		movies = append(movies, kino.movies...)
+	}
 	out := make([]map[string]any, 0, len(movies))
 	num := 1
 	for _, item := range movies {
@@ -147,14 +186,22 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 }
 
 func (a *app) xtreamSeries(categoryID string) []map[string]any {
+	var items []series
+	var categories map[string]map[string]bool
 	a.vodMu.RLock()
-	if a.cat == nil {
-		a.vodMu.RUnlock()
-		return []map[string]any{}
+	if cat := a.visibleCatalogLocked(); cat != nil {
+		items = append(items, cat.Grouped...)
+		categories = cat.GroupCategories
 	}
-	items := append([]series(nil), a.cat.Grouped...)
-	categories := a.cat.GroupCategories
 	a.vodMu.RUnlock()
+	if extra := a.uspehSource().snapshot().vod; extra != nil {
+		items = append(items, extra.series...)
+	}
+	if extra := a.kinoSource().snapshot().vod; extra != nil {
+		items = append(items, extra.freshSeries...)
+		items = append(items, extra.popSeries...)
+		items = append(items, extra.series...)
+	}
 	out := make([]map[string]any, 0, len(items))
 	num := 1
 	for _, item := range items {
@@ -169,10 +216,10 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 			"plot":             item.Plot,
 			"cast":             a.cachedSeriesField(item.ID, "cast"),
 			"director":         a.cachedSeriesField(item.ID, "director"),
-			"genre":            a.cachedSeriesField(item.ID, "genre"),
+			"genre":            firstNonEmpty(item.Genre, a.cachedSeriesField(item.ID, "genre")),
 			"releaseDate":      item.Year,
 			"last_modified":    item.Added,
-			"rating":           a.cachedSeriesField(item.ID, "rating"),
+			"rating":           firstNonEmpty(item.Rating, a.cachedSeriesField(item.ID, "rating")),
 			"rating_5based":    0,
 			"backdrop_path":    seriesBackdrop(series{Backdrop: a.cachedSeriesField(item.ID, "backdrop")}),
 			"youtube_trailer":  a.cachedSeriesField(item.ID, "trailer"),
@@ -185,12 +232,23 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 }
 
 func (a *app) xtreamVODInfo(id string) map[string]any {
-	a.vodMu.RLock()
-	defer a.vodMu.RUnlock()
-	if a.cat == nil {
-		return map[string]any{}
+	var item movie
+	var ok bool
+	if v := a.uspehSource().snapshot().vod; v != nil {
+		item, ok = v.byID[id]
 	}
-	item, ok := a.cat.MovieByID[id]
+	if !ok {
+		if v := a.kinoSource().snapshot().vod; v != nil {
+			item, ok = v.byID[id]
+		}
+	}
+	if !ok {
+		a.vodMu.RLock()
+		if cat := a.visibleCatalogLocked(); cat != nil {
+			item, ok = cat.MovieByID[id]
+		}
+		a.vodMu.RUnlock()
+	}
 	if !ok {
 		return map[string]any{}
 	}
@@ -291,6 +349,28 @@ func (a *app) handlePlayback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if isUspehPlayback(kind, id) {
+		u := a.uspehSource()
+		if u == nil {
+			http.NotFound(w, r)
+			return
+		}
+		u.play(w, r, kind, id)
+		return
+	}
+	if isKinoPlayback(kind, id) {
+		k := a.kinoSource()
+		if k == nil {
+			http.NotFound(w, r)
+			return
+		}
+		k.play(w, r, kind, id)
+		return
+	}
+	if kind != "live" && a.currentConfig().PortalDisabled {
+		http.NotFound(w, r)
+		return
+	}
 
 	fid := id
 	fallback := ""
@@ -352,7 +432,7 @@ func parsePlaybackPath(path string) (kind, user, pass, id string, ok bool) {
 		return "", "", "", "", false
 	}
 	kind = parts[0]
-	if kind != "movie" && kind != "series" && kind != "live" {
+	if kind != "movie" && kind != "series" && kind != "live" && kind != "uspeh" && kind != "kinopub" {
 		return "", "", "", "", false
 	}
 	user, _ = url.PathUnescape(parts[1])

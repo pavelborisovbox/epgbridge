@@ -21,6 +21,10 @@ type haOptions struct {
 	XtreamUsername       string `json:"xtream_username"`
 	XtreamPassword       string `json:"xtream_password"`
 	CatalogRefreshHours  int    `json:"catalog_refresh_hours"`
+	UspehURL             string `json:"uspeh_url"`
+	UspehToken           string `json:"uspeh_token"`
+	KinoClientID         string `json:"kinopub_client_id"`
+	KinoClientSecret     string `json:"kinopub_client_secret"`
 	TMDBAPIKey           string `json:"tmdb_api_key"`
 	IMDbAPIKey           string `json:"imdb_api_key"`
 	KinopoiskAPIKey      string `json:"kinopoisk_api_key"`
@@ -38,8 +42,8 @@ func applyHAOptions(cfg *config) {
 	if json.Unmarshal(data, &opt) != nil {
 		return
 	}
-	if strings.TrimSpace(opt.PublicURL) != "" {
-		cfg.PublicURL = strings.TrimRight(strings.TrimSpace(opt.PublicURL), "/")
+	if origin, err := normalizePublicURL(opt.PublicURL); err == nil && origin != "" {
+		cfg.PublicURL = origin
 	}
 	if opt.AdminPassword != "" {
 		cfg.AdminPassword = opt.AdminPassword
@@ -70,6 +74,18 @@ func applyHAOptions(cfg *config) {
 	}
 	if strings.TrimSpace(opt.KinopoiskAPIKey) != "" {
 		cfg.KinopoiskAPIKey = strings.TrimSpace(opt.KinopoiskAPIKey)
+	}
+	if origin, err := normalizeUspehURL(opt.UspehURL); err == nil {
+		cfg.UspehURL = origin
+	}
+	if strings.TrimSpace(opt.UspehToken) != "" {
+		cfg.UspehToken = strings.TrimSpace(opt.UspehToken)
+	}
+	if strings.TrimSpace(opt.KinoClientID) != "" {
+		cfg.KinoClientID = strings.TrimSpace(opt.KinoClientID)
+	}
+	if opt.KinoClientSecret != "" {
+		cfg.KinoClientSecret = opt.KinoClientSecret
 	}
 }
 

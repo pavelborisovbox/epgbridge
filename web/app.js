@@ -304,7 +304,7 @@ function setView() {
   const titles = {
     channels: ["Каналы", "Группы и каналы перетаскиваются за ручку слева. Поиск ищет по всей библиотеке."],
     sources: ["Источники", "Добавьте один или несколько плейлистов и гидов. Ссылки хранятся только на сервере."],
-    library: ["Видеотека", "Подключите VPortal и ключи, чтобы Lume получил фильмы и сериалы через Xtream."],
+    library: ["Видеотека", "VPortal, Успех ТВ и КиноПаб можно подключить вместе или по отдельности. В Lume используйте Xtream."],
     output: ["Выход для Lume", "Скопируйте ссылки и при необходимости сохраните резервную копию правок."],
   };
   $("pageTitle").textContent = titles[view][0];
@@ -906,6 +906,22 @@ function renderVOD() {
   const vod = state.vod || {};
   const cards = $("vodCards");
   if (!cards) return;
+  const u = vod.uspeh;
+  const status = $("uspehState");
+  status.className = u?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
+  status.textContent = vod.uspehEnabled === false ? "Успех ТВ отключён. Обновление приостановлено."
+    : !u ? "Каналы, фильмы и сериалы появятся в Xtream после синхронизации."
+    : u.error ? `Успех ТВ: ${u.error}`
+    : u.updating ? "Успех ТВ: загружаю каналы и видеотеку…"
+    : `Успех ТВ: каналов — ${u.channels}, фильмов — ${u.movies}, сериалов — ${u.series}.`;
+  const kp = vod.kinopub;
+  const kinoStatus = $("kinopubState");
+  kinoStatus.className = kp?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
+  kinoStatus.textContent = vod.kinopubEnabled === false ? "КиноПаб отключён. Обновление приостановлено."
+    : !kp ? "Фильмы, сериалы и ТВ появятся в Xtream после синхронизации."
+    : kp.error ? `КиноПаб: ${kp.error}`
+    : kp.updating ? "КиноПаб: загружаю каталог…"
+    : `КиноПаб: каналов — ${kp.channels}, фильмов — ${kp.movies}, сериалов — ${kp.series}.`;
   cards.innerHTML = [
     ["Фильмы", vod.movies || 0],
     ["Сериалы", vod.series || 0],
@@ -913,10 +929,69 @@ function renderVOD() {
   ].map(([title, value]) => `<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><span class="text-sm text-slate-400">${title}</span><strong class="mt-1 block text-3xl font-semibold">${value}</strong></div>`).join("");
 }
 
+function setSourceFieldsVisible(source, visible) {
+  const fields = $(source + "Fields");
+  if (!fields) return;
+  fields.classList.toggle("hidden", !visible);
+  fields.classList.toggle("grid", !!visible);
+}
+
+function renderSourceSwitch(source, configured, enabled) {
+  const input = $(source + "Enabled");
+  input.dataset.configured = configured ? "1" : "";
+  const on = configured ? !!enabled : false;
+  input.checked = on;
+  input.disabled = false;
+  $(source + "SwitchState").textContent = !configured ? "Не настроен" : on ? "Включён" : "Отключён";
+  setSourceFieldsVisible(source, on);
+}
+
+for (const source of ["portal", "uspeh", "kinopub"]) {
+  const input = $(source + "Enabled");
+  input.addEventListener("change", async () => {
+    const enabled = input.checked;
+    setSourceFieldsVisible(source, enabled);
+    if (input.dataset.configured !== "1") {
+      $(source + "SwitchState").textContent = enabled ? "Настройка" : "Не настроен";
+      return;
+    }
+    input.disabled = true;
+    $(source + "SwitchState").textContent = "Сохранение…";
+    try {
+      const data = await api("/api/settings", {
+        method: "POST",
+        body: JSON.stringify({ [input.id]: enabled }),
+      });
+      const configured = source === "portal" ? data.portalConfigured : source === "uspeh" ? data.uspehSet : data.kinopubSet;
+      renderSourceSwitch(source, configured, data[input.id]);
+      pollStatus();
+    } catch (err) {
+      renderSourceSwitch(source, true, !enabled);
+      toast(err.message || "Не удалось переключить источник.");
+    }
+  });
+}
+
 function applySettingsView(data) {
-  $("portalState").textContent = data.portalConfigured
-    ? "Сейчас задано: " + (data.portalMasked || data.portalHost)
-    : "Портал ещё не задан.";
+  $("publicUrl").value = data.publicUrl || "";
+  $("xtreamUsername").value = data.xtreamUsername || "";
+  $("xtreamPassword").placeholder = data.xtreamSet ? "пароль сохранён, введите новый чтобы заменить" : "пароль Xtream";
+  renderSourceSwitch("portal", data.portalConfigured, data.portalEnabled);
+  renderSourceSwitch("uspeh", data.uspehSet, data.uspehEnabled);
+  renderSourceSwitch("kinopub", data.kinopubSet, data.kinopubEnabled);
+  $("portalState").textContent = data.portalConfigured ? "VPortal настроен." : "Портал ещё не задан.";
+  $("uspehUrl").value = data.uspehUrl || "";
+  $("uspehToken").placeholder = data.uspehSet ? "Токен сохранён, введите новый для замены" : "Токен из личного кабинета";
+  $("clearUspehRow").classList.toggle("hidden", !data.uspehSet);
+  $("clearUspehRow").classList.toggle("flex", !!data.uspehSet);
+  $("kinopubClientId").placeholder = data.kinopubClientSet ? "client_id сохранён, введите новый чтобы заменить" : "client_id своего API-клиента";
+  $("kinopubClientSecret").placeholder = data.kinopubClientSet ? "секрет сохранён, введите новый чтобы заменить" : "client_secret своего API-клиента";
+  $("clearKinopubRow").classList.toggle("hidden", !data.kinopubClientSet && !data.kinopubSet);
+  $("clearKinopubRow").classList.toggle("flex", !!(data.kinopubClientSet || data.kinopubSet));
+  $("kinopubConnect").disabled = !data.kinopubClientSet;
+  $("kinopubRefresh").disabled = !data.kinopubSet || !data.kinopubEnabled;
+  $("kinopubAutoFresh").checked = !!data.kinopubAutoFresh;
+  $("kinopubAuth").textContent = data.kinopubSet ? "КиноПаб подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "КиноПаб ещё не подключён.";
   $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
   $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
   $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
@@ -932,6 +1007,10 @@ async function loadSettings() {
   applySettingsView(await api("/api/settings"));
 }
 
+$("clearUspeh").addEventListener("change", () => {
+  $("uspehToken").disabled = $("clearUspeh").checked;
+});
+
 $("settingsForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   showSettingsError("");
@@ -939,7 +1018,17 @@ $("settingsForm").addEventListener("submit", async (event) => {
     const data = await api("/api/settings", {
       method: "POST",
       body: JSON.stringify({
+        publicUrl: $("publicUrl").value.trim(),
+        xtreamUsername: $("xtreamUsername").value.trim(),
+        xtreamPassword: $("xtreamPassword").value.trim(),
         portalLink: $("portalLink").value.trim(),
+        uspehUrl: $("uspehUrl").value.trim() || undefined,
+        uspehToken: $("uspehToken").value.trim(),
+        clearUspeh: $("clearUspeh").checked,
+        kinopubClientId: $("kinopubClientId").value.trim(),
+        kinopubClientSecret: $("kinopubClientSecret").value.trim(),
+        kinopubAutoFresh: $("kinopubAutoFresh").checked,
+        clearKinopub: $("clearKinopub").checked,
         tmdbApiKey: $("tmdbApiKey").value.trim(),
         imdbApiKey: $("imdbApiKey").value.trim(),
         kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
@@ -948,7 +1037,14 @@ $("settingsForm").addEventListener("submit", async (event) => {
         clearKinopoisk: $("clearKinopoisk").checked,
       }),
     });
+    $("xtreamPassword").value = "";
     $("portalLink").value = "";
+    $("uspehToken").value = "";
+    $("uspehToken").disabled = false;
+    $("clearUspeh").checked = false;
+    $("kinopubClientId").value = "";
+    $("kinopubClientSecret").value = "";
+    $("clearKinopub").checked = false;
     $("tmdbApiKey").value = "";
     $("imdbApiKey").value = "";
     $("kinopoiskApiKey").value = "";
@@ -956,6 +1052,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
     $("clearImdb").checked = false;
     $("clearKinopoisk").checked = false;
     applySettingsView(data);
+    pollStatus();
     $("settingsOk").classList.remove("hidden");
   } catch (err) {
     showSettingsError(err.message || "Не удалось сохранить настройки.");
@@ -983,6 +1080,94 @@ $("checkBtn").addEventListener("click", async () => {
     showSettingsError(err.message || "Не удалось проверить ключи.");
   } finally {
     $("checkBtn").disabled = false;
+  }
+});
+
+let kinopubPoll = 0;
+async function pollKinopubAuth() {
+  try {
+    const data = await api("/api/kinopub/auth");
+    const auth = $("kinopubAuth");
+    if (data.connected) {
+      auth.className = "text-sm text-emerald-300";
+      auth.textContent = "КиноПаб подключён.";
+      kinopubPoll = 0;
+      await loadSettings();
+      pollStatus();
+      return;
+    }
+    if (data.pending && data.userCode) {
+      auth.className = "text-sm text-teal-300";
+      const uri = data.uri || "https://device.example/confirm";
+      auth.replaceChildren();
+      auth.append("Откройте ");
+      const link = document.createElement("a");
+      link.className = "underline";
+      link.href = uri;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.textContent = uri;
+      const code = document.createElement("strong");
+      code.textContent = data.userCode;
+      auth.append(link, " и введите код ", code, ".");
+      kinopubPoll = window.setTimeout(pollKinopubAuth, 5000);
+      return;
+    }
+    if (data.error) {
+      auth.className = "text-sm text-rose-300";
+      auth.textContent = data.error;
+    }
+  } catch (err) {
+    $("kinopubAuth").className = "text-sm text-rose-300";
+    $("kinopubAuth").textContent = err.message || "Не удалось проверить авторизацию КиноПаб.";
+  }
+}
+
+$("kinopubConnect").addEventListener("click", async () => {
+  $("kinopubConnect").disabled = true;
+  showSettingsError("");
+  try {
+    await api("/api/kinopub/auth", { method: "POST", body: "{}" });
+    await pollKinopubAuth();
+  } catch (err) {
+    showSettingsError(err.message || "Не удалось получить код КиноПаб.");
+  } finally {
+    $("kinopubConnect").disabled = false;
+  }
+});
+
+$("kinopubRefresh").addEventListener("click", async () => {
+  $("kinopubRefresh").disabled = true;
+  try {
+    await api("/api/kinopub/refresh", { method: "POST", body: "{}" });
+    toast("Обновление каталога КиноПаб запущено.");
+    pollStatus();
+  } catch (err) {
+    toast(err.message || "Не удалось запустить обновление КиноПаб.");
+  } finally {
+    $("kinopubRefresh").disabled = false;
+  }
+});
+
+$("kinopubImportForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = $("kinopubImportFile").files[0];
+  if (!file) {
+    $("kinopubImportStatus").textContent = "Выберите файл kinopub.json.";
+    return;
+  }
+  $("kinopubImportStatus").textContent = "Загружаю…";
+  try {
+    const res = await api("/api/kinopub/backup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: await file.text(),
+    });
+    $("kinopubImportStatus").textContent = `Загружено: ${res.movies} фильмов, ${res.series} сериалов.`;
+    $("kinopubImportFile").value = "";
+    pollStatus();
+  } catch (err) {
+    $("kinopubImportStatus").textContent = err.message || "Не удалось загрузить kinopub.json.";
   }
 });
 

@@ -26,6 +26,17 @@ type config struct {
 	PlaylistRefreshEvery time.Duration
 	EPGRefreshEvery      time.Duration
 	PortalLink           string
+	PortalDisabled       bool
+	UspehURL             string
+	UspehToken           string
+	UspehDisabled        bool
+	KinoClientID         string
+	KinoClientSecret     string
+	KinoAccess           string
+	KinoRefresh          string
+	KinoExpiry           time.Time
+	KinoDisabled         bool
+	KinoAutoFresh        bool
 	XtreamUsername       string
 	XtreamPassword       string
 	CatalogRefreshEvery  time.Duration
@@ -68,10 +79,14 @@ type persistStatus struct {
 }
 
 type app struct {
-	cfg    config
-	cfgMu  sync.RWMutex
-	client *http.Client
-	logos  *logoCache
+	cfg                 config
+	cfgMu               sync.RWMutex
+	cancelPortalRefresh context.CancelFunc
+	uspeh               *uspehClient
+	kino                *kinoClient
+	kinoAuth            *kinoAuthState
+	client              *http.Client
+	logos               *logoCache
 
 	mu       sync.RWMutex
 	lib      *Library
@@ -186,6 +201,10 @@ func loadConfig() (config, error) {
 		XtreamUsername:       envOr("XTREAM_USERNAME", "portal"),
 		XtreamPassword:       envOr("XTREAM_PASSWORD", "portal"),
 		CatalogRefreshEvery:  12 * time.Hour,
+		UspehURL:             strings.TrimSpace(os.Getenv("USPEH_URL")),
+		UspehToken:           strings.TrimSpace(os.Getenv("USPEH_TOKEN")),
+		KinoClientID:         strings.TrimSpace(os.Getenv("KINOPUB_CLIENT_ID")),
+		KinoClientSecret:     strings.TrimSpace(os.Getenv("KINOPUB_CLIENT_SECRET")),
 		TMDBAPIKey:           strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
 		IMDbAPIKey:           strings.TrimSpace(os.Getenv("IMDB_API_KEY")),
 		KinopoiskAPIKey:      strings.TrimSpace(os.Getenv("KINOPOISK_API_KEY")),
@@ -212,6 +231,14 @@ func loadConfig() (config, error) {
 		cfg.CatalogRefreshEvery = hours
 	}
 	applyHAOptions(&cfg)
+	if origin, err := normalizePublicURL(cfg.PublicURL); err == nil {
+		cfg.PublicURL = origin
+	}
+	if origin, err := normalizeUspehURL(cfg.UspehURL); err == nil {
+		cfg.UspehURL = origin
+	} else if cfg.UspehURL != "" {
+		cfg.UspehURL = ""
+	}
 	if cfg.XtreamUsername == "" {
 		cfg.XtreamUsername = "portal"
 	}
@@ -680,8 +707,8 @@ func (a *app) persistLibraryLocked() error {
 }
 
 func (a *app) publicBase(r *http.Request) string {
-	if a.cfg.PublicURL != "" {
-		return a.cfg.PublicURL
+	if pub := a.currentConfig().PublicURL; pub != "" {
+		return pub
 	}
 	if r == nil {
 		return ""
@@ -701,10 +728,11 @@ func (a *app) publicBase(r *http.Request) string {
 }
 
 func (a *app) outputPublicURL() string {
-	if a.cfg.PublicURL != "" {
-		return a.cfg.PublicURL
+	cfg := a.currentConfig()
+	if cfg.PublicURL != "" {
+		return cfg.PublicURL
 	}
-	host := a.cfg.Listen
+	host := cfg.Listen
 	if strings.HasPrefix(host, ":") {
 		host = "127.0.0.1" + host
 	}

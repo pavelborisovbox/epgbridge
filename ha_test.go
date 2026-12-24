@@ -35,7 +35,7 @@ func TestSafeBasePathRejectsInjection(t *testing.T) {
 
 func TestApplyHAOptions(t *testing.T) {
 	dir := t.TempDir()
-	raw := []byte(`{"public_url":"http://192.168.1.10:8080/","admin_password":"secret","playlist_refresh_hours":3,"epg_refresh_hours":8}`)
+	raw := []byte(`{"public_url":"http://192.168.1.10:8080/","admin_password":"secret","playlist_refresh_hours":3,"epg_refresh_hours":8,"uspeh_url":"https://mag.example/","uspeh_token":"uspeh-secret","kinopub_client_id":"kino-id","kinopub_client_secret":"kino-secret"}`)
 	if err := os.WriteFile(filepath.Join(dir, "options.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +49,12 @@ func TestApplyHAOptions(t *testing.T) {
 	}
 	if cfg.PlaylistRefreshEvery != 3*time.Hour || cfg.EPGRefreshEvery != 8*time.Hour {
 		t.Fatalf("refresh = %s %s", cfg.PlaylistRefreshEvery, cfg.EPGRefreshEvery)
+	}
+	if cfg.UspehURL != "https://mag.example" || cfg.UspehToken != "uspeh-secret" {
+		t.Fatalf("uspeh options not applied")
+	}
+	if cfg.KinoClientID != "kino-id" || cfg.KinoClientSecret != "kino-secret" {
+		t.Fatalf("kinopub options not applied")
 	}
 }
 

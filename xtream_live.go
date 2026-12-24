@@ -11,6 +11,21 @@ import (
 )
 
 func (a *app) xtreamLiveCategories() []map[string]any {
+	out := a.playlistCategories()
+	for _, group := range a.uspehSource().snapshot().groups {
+		out = append(out, map[string]any{
+			"category_id": group.ID, "category_name": group.Name, "parent_id": 0,
+		})
+	}
+	for _, group := range a.kinoSource().snapshot().groups {
+		out = append(out, map[string]any{
+			"category_id": group.ID, "category_name": group.Name, "parent_id": 0,
+		})
+	}
+	return out
+}
+
+func (a *app) playlistCategories() []map[string]any {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.lib == nil {
@@ -41,6 +56,33 @@ func (a *app) xtreamLiveCategories() []map[string]any {
 }
 
 func (a *app) xtreamLiveStreams(r *http.Request, categoryID string) []map[string]any {
+	out := a.playlistStreams(r, categoryID)
+	for _, ch := range a.uspehSource().snapshot().channels {
+		if categoryID != "" && categoryID != ch.Group {
+			continue
+		}
+		out = append(out, map[string]any{
+			"num": len(out) + 1, "name": ch.Name, "stream_type": "live",
+			"stream_id": atoiDefault(ch.ID.String()), "stream_icon": ch.Logo,
+			"epg_channel_id": ch.EPG.String(), "category_id": ch.Group, "direct_source": "",
+			"added": "", "custom_sid": "", "tv_archive": 0, "tv_archive_duration": 0,
+		})
+	}
+	for _, ch := range a.kinoSource().snapshot().channels {
+		if categoryID != "" && categoryID != ch.Group {
+			continue
+		}
+		out = append(out, map[string]any{
+			"num": len(out) + 1, "name": ch.Name, "stream_type": "live",
+			"stream_id": atoiDefault(ch.ID.String()), "stream_icon": ch.Logo,
+			"epg_channel_id": "", "category_id": ch.Group, "direct_source": "",
+			"added": "", "custom_sid": "", "tv_archive": 0, "tv_archive_duration": 0,
+		})
+	}
+	return out
+}
+
+func (a *app) playlistStreams(r *http.Request, categoryID string) []map[string]any {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.lib == nil {

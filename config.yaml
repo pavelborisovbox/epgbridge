@@ -1,5 +1,5 @@
 name: epgbridge
-version: "1.2.0"
+version: "1.3.0"
 slug: epgbridge
 description: "Гид, плейлист и видеотека VPortal для Lume"
 arch:
@@ -35,6 +35,10 @@ schema:
   xtream_username: "str"
   xtream_password: "password"
   catalog_refresh_hours: "int(1,168)"
+  uspeh_url: "url?"
+  uspeh_token: "password?"
+  kinopub_client_id: "str?"
+  kinopub_client_secret: "password?"
   tmdb_api_key: "password?"
   imdb_api_key: "password?"
   kinopoisk_api_key: "password?"

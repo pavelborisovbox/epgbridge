@@ -3,28 +3,73 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type localSettings struct {
-	PortalLink      string `json:"portal_link,omitempty"`
-	TMDBAPIKey      string `json:"tmdb_api_key,omitempty"`
-	IMDbAPIKey      string `json:"imdb_api_key,omitempty"`
-	KinopoiskAPIKey string `json:"kinopoisk_api_key,omitempty"`
+	PublicURL        string    `json:"public_url,omitempty"`
+	XtreamUsername   string    `json:"xtream_username,omitempty"`
+	XtreamPassword   string    `json:"xtream_password,omitempty"`
+	PortalLink       string    `json:"portal_link,omitempty"`
+	PortalDisabled   bool      `json:"portal_disabled,omitempty"`
+	UspehURL         string    `json:"uspeh_url,omitempty"`
+	UspehToken       string    `json:"uspeh_token,omitempty"`
+	UspehDisabled    bool      `json:"uspeh_disabled,omitempty"`
+	KinoClientID     string    `json:"kinopub_client_id,omitempty"`
+	KinoClientSecret string    `json:"kinopub_client_secret,omitempty"`
+	KinoAccess       string    `json:"kinopub_access_token,omitempty"`
+	KinoRefresh      string    `json:"kinopub_refresh_token,omitempty"`
+	KinoExpiry       time.Time `json:"kinopub_expiry,omitempty"`
+	KinoDisabled     bool      `json:"kinopub_disabled,omitempty"`
+	KinoAutoFresh    bool      `json:"kinopub_auto_fresh,omitempty"`
+	TMDBAPIKey       string    `json:"tmdb_api_key,omitempty"`
+	IMDbAPIKey       string    `json:"imdb_api_key,omitempty"`
+	KinopoiskAPIKey  string    `json:"kinopoisk_api_key,omitempty"`
 }
 
 type settingsPayload struct {
-	PortalLink      string `json:"portalLink"`
-	TMDBAPIKey      string `json:"tmdbApiKey"`
-	IMDbAPIKey      string `json:"imdbApiKey"`
-	KinopoiskAPIKey string `json:"kinopoiskApiKey"`
-	ClearTMDB       bool   `json:"clearTmdb"`
-	ClearIMDb       bool   `json:"clearImdb"`
-	ClearKinopoisk  bool   `json:"clearKinopoisk"`
+	PublicURL        *string `json:"publicUrl"`
+	XtreamUsername   string  `json:"xtreamUsername"`
+	XtreamPassword   string  `json:"xtreamPassword"`
+	PortalLink       string  `json:"portalLink"`
+	PortalEnabled    *bool   `json:"portalEnabled"`
+	UspehURL         *string `json:"uspehUrl"`
+	UspehToken       string  `json:"uspehToken"`
+	UspehEnabled     *bool   `json:"uspehEnabled"`
+	ClearUspeh       bool    `json:"clearUspeh"`
+	KinoClientID     string  `json:"kinopubClientId"`
+	KinoClientSecret string  `json:"kinopubClientSecret"`
+	KinoEnabled      *bool   `json:"kinopubEnabled"`
+	KinoAutoFresh    *bool   `json:"kinopubAutoFresh"`
+	ClearKino        bool    `json:"clearKinopub"`
+	TMDBAPIKey       string  `json:"tmdbApiKey"`
+	IMDbAPIKey       string  `json:"imdbApiKey"`
+	KinopoiskAPIKey  string  `json:"kinopoiskApiKey"`
+	ClearTMDB        bool    `json:"clearTmdb"`
+	ClearIMDb        bool    `json:"clearImdb"`
+	ClearKinopoisk   bool    `json:"clearKinopoisk"`
+}
+
+func normalizePublicURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("укажите адрес вида http://10.0.1.100:8080")
+	}
+	if path := strings.Trim(u.EscapedPath(), "/"); path != "" {
+		return "", errors.New("укажите адрес сервера без пути")
+	}
+	return u.Scheme + "://" + u.Host, nil
 }
 
 func (a *app) settingsPath() string {
@@ -48,9 +93,31 @@ func (a *app) loadLocalSettings() {
 	}
 	a.cfgMu.Lock()
 	defer a.cfgMu.Unlock()
+	if origin, err := normalizePublicURL(stored.PublicURL); err == nil && origin != "" {
+		a.cfg.PublicURL = origin
+	}
+	if strings.TrimSpace(stored.XtreamUsername) != "" {
+		a.cfg.XtreamUsername = strings.TrimSpace(stored.XtreamUsername)
+	}
+	if stored.XtreamPassword != "" {
+		a.cfg.XtreamPassword = stored.XtreamPassword
+	}
 	if strings.TrimSpace(stored.PortalLink) != "" {
 		a.cfg.PortalLink = strings.TrimSpace(stored.PortalLink)
 	}
+	a.cfg.PortalDisabled = stored.PortalDisabled
+	a.cfg.UspehDisabled = stored.UspehDisabled
+	if origin, err := normalizeUspehURL(stored.UspehURL); err == nil {
+		a.cfg.UspehURL = origin
+		a.cfg.UspehToken = strings.TrimSpace(stored.UspehToken)
+	}
+	a.cfg.KinoDisabled = stored.KinoDisabled
+	a.cfg.KinoAutoFresh = stored.KinoAutoFresh
+	a.cfg.KinoClientID = strings.TrimSpace(stored.KinoClientID)
+	a.cfg.KinoClientSecret = strings.TrimSpace(stored.KinoClientSecret)
+	a.cfg.KinoAccess = strings.TrimSpace(stored.KinoAccess)
+	a.cfg.KinoRefresh = strings.TrimSpace(stored.KinoRefresh)
+	a.cfg.KinoExpiry = stored.KinoExpiry
 	if stored.TMDBAPIKey != "" {
 		a.cfg.TMDBAPIKey = strings.TrimSpace(stored.TMDBAPIKey)
 	}
@@ -62,13 +129,26 @@ func (a *app) loadLocalSettings() {
 	}
 }
 
-func (a *app) saveLocalSettings() error {
-	cfg := a.currentConfig()
+func (a *app) saveLocalSettings(cfg config) error {
 	stored := localSettings{
-		PortalLink:      cfg.PortalLink,
-		TMDBAPIKey:      cfg.TMDBAPIKey,
-		IMDbAPIKey:      cfg.IMDbAPIKey,
-		KinopoiskAPIKey: cfg.KinopoiskAPIKey,
+		PublicURL:        cfg.PublicURL,
+		XtreamUsername:   cfg.XtreamUsername,
+		XtreamPassword:   cfg.XtreamPassword,
+		PortalLink:       cfg.PortalLink,
+		PortalDisabled:   cfg.PortalDisabled,
+		UspehURL:         cfg.UspehURL,
+		UspehToken:       cfg.UspehToken,
+		UspehDisabled:    cfg.UspehDisabled,
+		KinoClientID:     cfg.KinoClientID,
+		KinoClientSecret: cfg.KinoClientSecret,
+		KinoAccess:       cfg.KinoAccess,
+		KinoRefresh:      cfg.KinoRefresh,
+		KinoExpiry:       cfg.KinoExpiry,
+		KinoDisabled:     cfg.KinoDisabled,
+		KinoAutoFresh:    cfg.KinoAutoFresh,
+		TMDBAPIKey:       cfg.TMDBAPIKey,
+		IMDbAPIKey:       cfg.IMDbAPIKey,
+		KinopoiskAPIKey:  cfg.KinopoiskAPIKey,
 	}
 	raw, err := json.Marshal(stored)
 	if err != nil {
@@ -102,14 +182,19 @@ func (a *app) handleSettingsAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) settingsView() map[string]any {
 	cfg := a.currentConfig()
-	host := ""
-	if link, err := parsePortalLink(cfg.PortalLink); err == nil {
-		host = link.URL
-	}
 	return map[string]any{
+		"publicUrl":        cfg.PublicURL,
+		"xtreamUsername":   cfg.XtreamUsername,
+		"xtreamSet":        cfg.XtreamPassword != "",
 		"portalConfigured": cfg.PortalLink != "",
-		"portalMasked":     maskPortalLink(cfg.PortalLink),
-		"portalHost":       host,
+		"portalEnabled":    !cfg.PortalDisabled,
+		"uspehUrl":         cfg.UspehURL,
+		"uspehSet":         cfg.UspehToken != "",
+		"uspehEnabled":     !cfg.UspehDisabled,
+		"kinopubClientSet": cfg.KinoClientID != "" && cfg.KinoClientSecret != "",
+		"kinopubSet":       cfg.KinoAccess != "",
+		"kinopubEnabled":   !cfg.KinoDisabled,
+		"kinopubAutoFresh": cfg.KinoAutoFresh,
 		"tmdbSet":          strings.TrimSpace(cfg.TMDBAPIKey) != "",
 		"imdbSet":          strings.TrimSpace(cfg.IMDbAPIKey) != "",
 		"kinopoiskSet":     strings.TrimSpace(cfg.KinopoiskAPIKey) != "",
@@ -123,29 +208,112 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	portalChanged := false
+	token := strings.TrimSpace(payload.UspehToken)
+	if !payload.ClearUspeh && (len(token) > 512 || strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) >= 0) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "проверьте токен Успех ТВ: введите его без пробелов"})
+		return
+	}
 	a.cfgMu.Lock()
+	next := a.cfg
+	if payload.PublicURL != nil {
+		origin, err := normalizePublicURL(*payload.PublicURL)
+		if err != nil {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		next.PublicURL = origin
+	}
+	if user := strings.TrimSpace(payload.XtreamUsername); user != "" {
+		next.XtreamUsername = user
+	}
+	applySecretUpdate(&next.XtreamPassword, payload.XtreamPassword, false)
+	if next.XtreamUsername == "" {
+		next.XtreamUsername = "portal"
+	}
+	if next.XtreamPassword == "" {
+		next.XtreamPassword = "portal"
+	}
+	if payload.PortalEnabled != nil {
+		next.PortalDisabled = !*payload.PortalEnabled
+	}
+	if payload.UspehEnabled != nil {
+		next.UspehDisabled = !*payload.UspehEnabled
+	}
+	if payload.KinoEnabled != nil {
+		next.KinoDisabled = !*payload.KinoEnabled
+	}
+	if payload.KinoAutoFresh != nil {
+		next.KinoAutoFresh = *payload.KinoAutoFresh
+	}
 	if link := strings.TrimSpace(payload.PortalLink); link != "" {
 		if _, err := parsePortalLink(link); err != nil {
 			a.cfgMu.Unlock()
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ссылка портала должна быть вида portal::[key:...]http://host/api/v1/"})
 			return
 		}
-		if a.cfg.PortalLink != link {
-			a.cfg.PortalLink = link
-			portalChanged = true
+		next.PortalLink = link
+	}
+	if payload.UspehURL != nil && strings.TrimSpace(*payload.UspehURL) != "" {
+		origin, err := normalizeUspehURL(*payload.UspehURL)
+		if err != nil {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		if origin != next.UspehURL && next.UspehToken != "" && token == "" && !payload.ClearUspeh {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "при смене адреса Успех ТВ введите токен заново или удалите сохранённый токен"})
+			return
+		}
+		next.UspehURL = origin
+	}
+	applySecretUpdate(&next.UspehToken, token, payload.ClearUspeh)
+	if next.UspehToken != "" && next.UspehURL == "" {
+		a.cfgMu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "укажите адрес портала Успех ТВ"})
+		return
+	}
+	applySecretUpdate(&next.KinoClientID, payload.KinoClientID, payload.ClearKino)
+	applySecretUpdate(&next.KinoClientSecret, payload.KinoClientSecret, payload.ClearKino)
+	if payload.ClearKino {
+		next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
+	}
+	if next.KinoClientID != a.cfg.KinoClientID || next.KinoClientSecret != a.cfg.KinoClientSecret {
+		if payload.KinoClientID != "" || payload.KinoClientSecret != "" || payload.ClearKino {
+			next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
 		}
 	}
-	applySecretUpdate(&a.cfg.TMDBAPIKey, payload.TMDBAPIKey, payload.ClearTMDB)
-	applySecretUpdate(&a.cfg.IMDbAPIKey, payload.IMDbAPIKey, payload.ClearIMDb)
-	applySecretUpdate(&a.cfg.KinopoiskAPIKey, payload.KinopoiskAPIKey, payload.ClearKinopoisk)
-	a.cfgMu.Unlock()
-
-	if err := a.saveLocalSettings(); err != nil {
+	applySecretUpdate(&next.TMDBAPIKey, payload.TMDBAPIKey, payload.ClearTMDB)
+	applySecretUpdate(&next.IMDbAPIKey, payload.IMDbAPIKey, payload.ClearIMDb)
+	applySecretUpdate(&next.KinopoiskAPIKey, payload.KinopoiskAPIKey, payload.ClearKinopoisk)
+	if err := a.saveLocalSettings(next); err != nil {
+		a.cfgMu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось сохранить настройки"})
 		return
 	}
-	if portalChanged && a.client != nil {
+	portalChanged := next.PortalLink != a.cfg.PortalLink || next.PortalDisabled != a.cfg.PortalDisabled
+	publicChanged := next.PublicURL != a.cfg.PublicURL
+	if portalChanged && a.cancelPortalRefresh != nil {
+		a.cancelPortalRefresh()
+	}
+	a.cfg.PublicURL = next.PublicURL
+	a.cfg.XtreamUsername, a.cfg.XtreamPassword = next.XtreamUsername, next.XtreamPassword
+	a.cfg.PortalLink, a.cfg.PortalDisabled = next.PortalLink, next.PortalDisabled
+	a.cfg.UspehDisabled = next.UspehDisabled
+	a.cfg.UspehURL, a.cfg.UspehToken = next.UspehURL, next.UspehToken
+	a.cfg.KinoDisabled = next.KinoDisabled
+	a.cfg.KinoAutoFresh = next.KinoAutoFresh
+	a.cfg.KinoClientID, a.cfg.KinoClientSecret = next.KinoClientID, next.KinoClientSecret
+	a.cfg.KinoAccess, a.cfg.KinoRefresh, a.cfg.KinoExpiry = next.KinoAccess, next.KinoRefresh, next.KinoExpiry
+	a.cfg.TMDBAPIKey, a.cfg.IMDbAPIKey, a.cfg.KinopoiskAPIKey = next.TMDBAPIKey, next.IMDbAPIKey, next.KinopoiskAPIKey
+	a.configureUspehLocked()
+	a.configureKinoLocked()
+	a.cfgMu.Unlock()
+	if publicChanged && a.lib != nil {
+		go a.rebuildOutputs(true)
+	}
+	if portalChanged && next.portalActive() && a.client != nil {
 		go func() {
 			if err := a.refreshCatalog(context.Background()); err != nil {
 				log.Printf("catalog refresh: %s", safeError(err))
@@ -163,12 +331,4 @@ func applySecretUpdate(dst *string, value string, clear bool) {
 	if strings.TrimSpace(value) != "" {
 		*dst = strings.TrimSpace(value)
 	}
-}
-
-func maskPortalLink(link string) string {
-	parsed, err := parsePortalLink(link)
-	if err != nil {
-		return ""
-	}
-	return "portal::[key:********]" + parsed.URL
 }

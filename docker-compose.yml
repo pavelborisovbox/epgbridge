@@ -7,7 +7,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      PUBLIC_URL: "http://tvbox.local:8080"
+      PUBLIC_URL: ""
       PLAYLIST_REFRESH_HOURS: "6"
       EPG_REFRESH_HOURS: "12"
       DATA_DIR: "/data"

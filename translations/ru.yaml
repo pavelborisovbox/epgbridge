@@ -32,5 +32,17 @@ configuration:
   kinopoisk_api_key:
     name: Ключ Кинопоиска
     description: Необязательный ключ для постеров и описаний сериалов.
+  uspeh_url:
+    name: Адрес Успех ТВ
+    description: "HTTPS-адрес портала без пути. Можно также задать в настройках приложения."
+  uspeh_token:
+    name: Токен Успех ТВ
+    description: Токен из личного кабинета. Можно также задать в настройках приложения.
+  kinopub_client_id:
+    name: Client ID КиноПаб
+    description: client_id своего API-клиента. Можно также задать в настройках приложения.
+  kinopub_client_secret:
+    name: Client secret КиноПаб
+    description: client_secret своего API-клиента. Можно также задать в настройках приложения.
 network:
   8080/tcp: "Плейлист, гид, логотипы и Xtream для Lume"

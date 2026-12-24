@@ -32,5 +32,17 @@ configuration:
   kinopoisk_api_key:
     name: Kinopoisk key
     description: Optional key for series posters and descriptions.
+  uspeh_url:
+    name: Uspeh TV URL
+    description: HTTPS portal origin without a path. Can also be set in the app settings.
+  uspeh_token:
+    name: Uspeh TV token
+    description: Token from the account page. Can also be set in the app settings.
+  kinopub_client_id:
+    name: KinoPub client ID
+    description: client_id of your API client. Can also be set in the app settings.
+  kinopub_client_secret:
+    name: KinoPub client secret
+    description: client_secret of your API client. Can also be set in the app settings.
 network:
   8080/tcp: "Playlist, EPG, logos and Xtream for Lume"

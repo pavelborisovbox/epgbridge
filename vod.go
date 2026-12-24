@@ -6,6 +6,19 @@ import (
 	"time"
 )
 
+func (cfg config) portalActive() bool {
+	return !cfg.PortalDisabled && cfg.PortalLink != ""
+}
+
+// Keep the cached catalog intact while excluding it from player requests.
+// Caller holds vodMu for the duration of the read.
+func (a *app) visibleCatalogLocked() *catalog {
+	if a.currentConfig().PortalDisabled {
+		return nil
+	}
+	return a.cat
+}
+
 func (a *app) startVOD() {
 	a.loadLocalSettings()
 	a.loadCatalog()
@@ -13,7 +26,11 @@ func (a *app) startVOD() {
 	a.loadOMDbCache()
 	a.loadKinopoiskCache()
 	a.loadPosterCache()
-	if a.currentConfig().PortalLink != "" {
+	a.cfgMu.Lock()
+	a.configureUspehLocked()
+	a.configureKinoLocked()
+	a.cfgMu.Unlock()
+	if a.currentConfig().portalActive() {
 		go func() {
 			if err := a.refreshCatalog(context.Background()); err != nil {
 				log.Printf("startup catalog: %s", a.safeErr(err))
@@ -27,7 +44,7 @@ func (a *app) catalogLoop() {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for range ticker.C {
-		if a.currentConfig().PortalLink == "" {
+		if !a.currentConfig().portalActive() {
 			continue
 		}
 		a.vodMu.RLock()
@@ -48,17 +65,33 @@ func (a *app) vodStatusView() map[string]any {
 	st := a.vod
 	a.vodMu.RUnlock()
 	cfg := a.currentConfig()
+	if cfg.PortalDisabled {
+		st = catalogStatus{}
+	}
+	movies, shows, updating, uspeh := a.uspehSource().status()
+	kinoMovies, kinoShows, kinoUpdating, kino := a.kinoSource().status()
+	if movies > 0 {
+		st.Categories++
+	}
+	if shows > 0 {
+		st.Categories++
+	}
+	st.Categories += a.kinoSource().categoryCount()
 	return map[string]any{
-		"ready":          st.Ready,
-		"updating":       st.Updating,
+		"uspeh":          uspeh,
+		"uspehEnabled":   !cfg.UspehDisabled,
+		"kinopub":        kino,
+		"kinopubEnabled": !cfg.KinoDisabled,
+		"ready":          st.Ready || movies+shows+kinoMovies+kinoShows > 0,
+		"updating":       st.Updating || updating || kinoUpdating,
 		"stage":          st.Stage,
 		"detail":         st.Detail,
 		"percent":        st.Percent,
 		"error":          st.Error,
-		"movies":         st.Movies,
-		"series":         st.Series,
+		"movies":         st.Movies + movies + kinoMovies,
+		"series":         st.Series + shows + kinoShows,
 		"categories":     st.Categories,
-		"portalReady":    cfg.PortalLink != "",
+		"portalReady":    cfg.portalActive(),
 		"tmdbReady":      cfg.TMDBAPIKey != "",
 		"imdbReady":      cfg.IMDbAPIKey != "",
 		"kinopoiskReady": cfg.KinopoiskAPIKey != "",
