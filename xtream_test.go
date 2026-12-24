@@ -32,6 +32,9 @@ func testApp() *app {
 
 func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	a := testApp()
+	a.lib = newLibrary()
+	a.lib.ApplyPlaylist(sampleItems())
+	a.epgIndex = sampleIndex()
 	req := httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret", nil)
 	rec := httptest.NewRecorder()
 	a.handlePlayerAPI(rec, req)
@@ -42,6 +45,13 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	user := login["user_info"].(map[string]any)
 	if user["auth"].(float64) != 1 {
 		t.Fatalf("auth = %#v", user["auth"])
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_live_categories", nil)
+	rec = httptest.NewRecorder()
+	a.handlePlayerAPI(rec, req)
+	if strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("live categories = %s", rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_live_streams", nil)

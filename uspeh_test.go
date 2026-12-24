@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -74,14 +73,14 @@ func TestUspehXtream(t *testing.T) {
 	if u.lastErr != "" {
 		t.Fatal(u.lastErr)
 	}
-	if len(a.xtreamLiveCategories()) != 1 || len(a.xtreamCategories(true)) != 2 || len(a.xtreamCategories(false)) != 2 {
-		t.Fatal("expected both portals")
+	if len(a.xtreamLiveCategories()) != 0 || len(a.xtreamCategories(true)) != 2 || len(a.xtreamCategories(false)) != 2 {
+		t.Fatal("expected only VOD and series categories in Xtream")
 	}
 	req := httptest.NewRequest("GET", "/", nil)
 	live := a.xtreamLiveStreams(req, "")
 	movies := a.xtreamMovies(uspehID("category", "movie"))
 	shows := a.xtreamSeries(uspehID("category", "series"))
-	if len(live) != 1 || live[0]["stream_icon"] != "" || len(movies) != 2 || len(shows) != 1 || len(a.xtreamMovies("")) != 3 {
+	if len(live) != 0 || len(movies) != 2 || len(shows) != 1 || len(a.xtreamMovies("")) != 3 {
 		t.Fatal("wrong group filtering, deduplication or pagination")
 	}
 	movieID := fmt.Sprint(movies[0]["stream_id"])
@@ -97,10 +96,8 @@ func TestUspehXtream(t *testing.T) {
 	a.lib = newLibrary()
 	a.lib.ApplyPlaylist(sampleItems())
 	a.epgIndex = sampleIndex()
-	original := a.playlistStreams(req, "")
-	combined := a.xtreamLiveStreams(req, "")
-	if len(original) == 0 || len(combined) != len(original)+1 || !reflect.DeepEqual(combined[:len(original)], original) {
-		t.Fatal("portal changed existing live streams or their numbering")
+	if len(a.xtreamLiveCategories()) != 0 || len(a.xtreamLiveStreams(req, "")) != 0 {
+		t.Fatal("Xtream should not expose live channels")
 	}
 	a.lib = nil
 	portal := a.cat
@@ -140,7 +137,11 @@ func TestUspehXtream(t *testing.T) {
 	if get("/movie/portal/secret/"+movieID+".m3u8", "bytes=2-5", 206) != "2345" {
 		t.Fatal("movie seeking")
 	}
-	playlist := get(fmt.Sprintf("/live/portal/secret/%v.m3u8", live[0]["stream_id"]), "", 200)
+	snap := u.snapshot()
+	if len(snap.channels) != 1 {
+		t.Fatalf("uspeh channels = %d", len(snap.channels))
+	}
+	playlist := get(fmt.Sprintf("/live/portal/secret/%s.m3u8", snap.channels[0].ID.String()), "", 200)
 	key := hlsURI.FindStringSubmatch(playlist)
 	if len(key) != 2 || get(key[1], "", 200) != "fixture" {
 		t.Fatal("HLS URI")

@@ -910,18 +910,18 @@ function renderVOD() {
   const status = $("uspehState");
   status.className = u?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
   status.textContent = vod.uspehEnabled === false ? "Успех ТВ отключён. Обновление приостановлено."
-    : !u ? "Каналы, фильмы и сериалы появятся в Xtream после синхронизации."
+    : !u ? "Фильмы и сериалы появятся в Xtream после синхронизации."
     : u.error ? `Успех ТВ: ${u.error}`
-    : u.updating ? "Успех ТВ: загружаю каналы и видеотеку…"
-    : `Успех ТВ: каналов — ${u.channels}, фильмов — ${u.movies}, сериалов — ${u.series}.`;
+    : u.updating ? "Успех ТВ: загружаю видеотеку…"
+    : `Успех ТВ: фильмов — ${u.movies}, сериалов — ${u.series}.`;
   const kp = vod.kinopub;
   const kinoStatus = $("kinopubState");
   kinoStatus.className = kp?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
   kinoStatus.textContent = vod.kinopubEnabled === false ? "КиноПаб отключён. Обновление приостановлено."
-    : !kp ? "Фильмы, сериалы и ТВ появятся в Xtream после синхронизации."
+    : !kp ? "Фильмы и сериалы появятся в Xtream после синхронизации."
     : kp.error ? `КиноПаб: ${kp.error}`
     : kp.updating ? "КиноПаб: загружаю каталог…"
-    : `КиноПаб: каналов — ${kp.channels}, фильмов — ${kp.movies}, сериалов — ${kp.series}.`;
+    : `КиноПаб: фильмов — ${kp.movies}, сериалов — ${kp.series}.`;
   cards.innerHTML = [
     ["Фильмы", vod.movies || 0],
     ["Сериалы", vod.series || 0],

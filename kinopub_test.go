@@ -82,8 +82,8 @@ func TestKinoXtream(t *testing.T) {
 	if cats[1]["category_name"] != "Новинки" || cats[2]["category_name"] != "Популярное" || cats[3]["category_name"] != kinoName {
 		t.Fatalf("unexpected movie categories: %v", cats)
 	}
-	if len(live) != 1 || len(movies) != 1 || len(shows) != 1 {
-		t.Fatalf("catalog sizes live=%d movies=%d series=%d", len(live), len(movies), len(shows))
+	if len(a.xtreamLiveCategories()) != 0 || len(live) != 0 || len(movies) != 1 || len(shows) != 1 {
+		t.Fatalf("catalog sizes liveCats=%d live=%d movies=%d series=%d", len(a.xtreamLiveCategories()), len(live), len(movies), len(shows))
 	}
 	movieID := fmt.Sprint(movies[0]["stream_id"])
 	showID := fmt.Sprint(shows[0]["series_id"])
@@ -123,11 +123,6 @@ func TestKinoXtream(t *testing.T) {
 	movieSeg := strings.Split(strings.TrimSpace(moviePlaylist), "\n")[2]
 	if get(movieSeg, 200) != "movie-bytes" {
 		t.Fatal("movie playback")
-	}
-	livePlaylist := get(fmt.Sprintf("/live/portal/secret/%v.m3u8", live[0]["stream_id"]), 200)
-	liveSeg := strings.Split(strings.TrimSpace(livePlaylist), "\n")[2]
-	if get(liveSeg, 200) != "live-segment" {
-		t.Fatal("live playback")
 	}
 }
 
