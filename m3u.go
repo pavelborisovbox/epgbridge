@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -216,6 +217,10 @@ func writeM3U(w io.Writer, items []playlistEntry, epgURL string) error {
 		writeAttr(bw, "group-title", item.Group)
 		writeAttr(bw, "tvg-chno", item.TvgChno)
 		writeAttr(bw, "tvg-rec", item.TvgRec)
+		if days := archiveDays(item.TvgRec); days > 0 {
+			writeAttr(bw, "catchup", "shift")
+			writeAttr(bw, "catchup-days", strconv.Itoa(days))
+		}
 		if _, err := fmt.Fprintf(bw, ",%s\n", item.Name); err != nil {
 			return err
 		}
@@ -237,6 +242,17 @@ func writeM3U(w io.Writer, items []playlistEntry, epgURL string) error {
 		}
 	}
 	return bw.Flush()
+}
+
+// archiveDays turns the provider's tvg-rec value into an archive depth in days.
+// tvg-rec="0" (or empty/invalid) means no archive; tvg-rec="1" marks an archive
+// of unknown depth, so it is treated as one day.
+func archiveDays(tvgRec string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(tvgRec))
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 func writeAttr(w *bufio.Writer, key, value string) {

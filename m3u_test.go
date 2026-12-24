@@ -81,6 +81,45 @@ func TestWriteM3UPutsEPGAndDirectURL(t *testing.T) {
 	}
 }
 
+func TestWriteM3UDeclaresArchiveForTvgRec(t *testing.T) {
+	var b strings.Builder
+	err := writeM3U(&b, []playlistEntry{
+		{Name: "РЖД ТВ", URL: "https://provider.example/a", Duration: "0", TvgRec: "7"},
+		{Name: "Скрытый", URL: "https://provider.example/b", Duration: "0", TvgRec: "0"},
+		{Name: "Без записи", URL: "https://provider.example/c", Duration: "0"},
+	}, "http://tvbox.local:8080/epg.xml.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	var infs []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "#EXTINF:") {
+			infs = append(infs, l)
+		}
+	}
+	if len(infs) != 3 {
+		t.Fatalf("got %d EXTINF lines:\n%s", len(infs), b.String())
+	}
+	if !strings.Contains(infs[0], `catchup="shift"`) || !strings.Contains(infs[0], `catchup-days="7"`) {
+		t.Fatalf("archive channel missing catchup: %s", infs[0])
+	}
+	for _, l := range infs[1:] {
+		if strings.Contains(l, "catchup") {
+			t.Fatalf("channel without archive got catchup: %s", l)
+		}
+	}
+}
+
+func TestArchiveDays(t *testing.T) {
+	cases := map[string]int{"7": 7, "1": 1, "0": 0, "": 0, " 3 ": 3, "abc": 0, "-2": 0}
+	for in, want := range cases {
+		if got := archiveDays(in); got != want {
+			t.Fatalf("archiveDays(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
 func TestChannelKeyUsesProviderID(t *testing.T) {
 	got := channelKey("https://provider.example/iptv/token/9118/index.m3u8")
 	if got != "9118" {
