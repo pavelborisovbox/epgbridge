@@ -38,6 +38,9 @@ configuration:
   uspeh_token:
     name: Uspeh TV token
     description: Token from the account page. Can also be set in the app settings.
+  kinopub_url:
+    name: KinoPub API URL
+    description: HTTPS API origin without a path. Can also be set in the app settings.
   kinopub_client_id:
     name: KinoPub client ID
     description: client_id of your API client. Can also be set in the app settings.

@@ -23,6 +23,7 @@ type haOptions struct {
 	CatalogRefreshHours  int    `json:"catalog_refresh_hours"`
 	UspehURL             string `json:"uspeh_url"`
 	UspehToken           string `json:"uspeh_token"`
+	KinoURL              string `json:"kinopub_url"`
 	KinoClientID         string `json:"kinopub_client_id"`
 	KinoClientSecret     string `json:"kinopub_client_secret"`
 	TMDBAPIKey           string `json:"tmdb_api_key"`
@@ -80,6 +81,9 @@ func applyHAOptions(cfg *config) {
 	}
 	if strings.TrimSpace(opt.UspehToken) != "" {
 		cfg.UspehToken = strings.TrimSpace(opt.UspehToken)
+	}
+	if origin, err := normalizeKinoURL(opt.KinoURL); err == nil && origin != "" {
+		cfg.KinoURL = origin
 	}
 	if strings.TrimSpace(opt.KinoClientID) != "" {
 		cfg.KinoClientID = strings.TrimSpace(opt.KinoClientID)

@@ -220,13 +220,17 @@
               <input id="kinopubEnabled" type="checkbox" role="switch">
             </label>
             <div id="kinopubFields" class="hidden gap-2">
+              <label class="grid gap-1 text-sm text-slate-300">Адрес API КиноПаб
+                <input id="kinopubUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="kinopubUrlHint" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <p id="kinopubUrlHint" class="text-sm text-slate-400">Укажите HTTPS-адрес API без пути. При смене адреса нужно заново подтвердить устройство.</p>
               <label class="grid gap-1 text-sm text-slate-300">Client ID КиноПаб
                 <input id="kinopubClientId" type="text" autocomplete="off" spellcheck="false" placeholder="client_id своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
               </label>
               <label class="grid gap-1 text-sm text-slate-300">Client secret КиноПаб
                 <input id="kinopubClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="client_secret своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
               </label>
-              <p class="text-sm text-slate-400">Ключи выдаёт поддержка КиноПаб на <span class="text-slate-200">support@example</span>. После сохранения нажмите «Получить код» и подтвердите устройство на device.example/confirm.</p>
+              <p class="text-sm text-slate-400">Ключи API-клиента выдаёт поддержка сервиса. После сохранения адреса и ключей нажмите «Получить код» и подтвердите устройство по ссылке из ответа сервера.</p>
               <div class="flex flex-col gap-2 sm:flex-row">
                 <button id="kinopubConnect" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Получить код</button>
                 <button id="kinopubRefresh" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Запустить обновление</button>

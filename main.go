@@ -30,6 +30,7 @@ type config struct {
 	UspehURL             string
 	UspehToken           string
 	UspehDisabled        bool
+	KinoURL              string
 	KinoClientID         string
 	KinoClientSecret     string
 	KinoAccess           string
@@ -203,6 +204,7 @@ func loadConfig() (config, error) {
 		CatalogRefreshEvery:  12 * time.Hour,
 		UspehURL:             strings.TrimSpace(os.Getenv("USPEH_URL")),
 		UspehToken:           strings.TrimSpace(os.Getenv("USPEH_TOKEN")),
+		KinoURL:              strings.TrimSpace(os.Getenv("KINOPUB_URL")),
 		KinoClientID:         strings.TrimSpace(os.Getenv("KINOPUB_CLIENT_ID")),
 		KinoClientSecret:     strings.TrimSpace(os.Getenv("KINOPUB_CLIENT_SECRET")),
 		TMDBAPIKey:           strings.TrimSpace(os.Getenv("TMDB_API_KEY")),
@@ -238,6 +240,11 @@ func loadConfig() (config, error) {
 		cfg.UspehURL = origin
 	} else if cfg.UspehURL != "" {
 		cfg.UspehURL = ""
+	}
+	if origin, err := normalizeKinoURL(cfg.KinoURL); err == nil {
+		cfg.KinoURL = origin
+	} else {
+		cfg.KinoURL = ""
 	}
 	if cfg.XtreamUsername == "" {
 		cfg.XtreamUsername = "portal"

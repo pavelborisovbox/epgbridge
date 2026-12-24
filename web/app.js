@@ -984,11 +984,12 @@ function applySettingsView(data) {
   $("uspehToken").placeholder = data.uspehSet ? "Токен сохранён, введите новый для замены" : "Токен из личного кабинета";
   $("clearUspehRow").classList.toggle("hidden", !data.uspehSet);
   $("clearUspehRow").classList.toggle("flex", !!data.uspehSet);
+  $("kinopubUrl").value = data.kinopubUrl || "";
   $("kinopubClientId").placeholder = data.kinopubClientSet ? "client_id сохранён, введите новый чтобы заменить" : "client_id своего API-клиента";
   $("kinopubClientSecret").placeholder = data.kinopubClientSet ? "секрет сохранён, введите новый чтобы заменить" : "client_secret своего API-клиента";
   $("clearKinopubRow").classList.toggle("hidden", !data.kinopubClientSet && !data.kinopubSet);
   $("clearKinopubRow").classList.toggle("flex", !!(data.kinopubClientSet || data.kinopubSet));
-  $("kinopubConnect").disabled = !data.kinopubClientSet;
+  $("kinopubConnect").disabled = !data.kinopubUrl || !data.kinopubClientSet;
   $("kinopubRefresh").disabled = !data.kinopubSet || !data.kinopubEnabled;
   $("kinopubAutoFresh").checked = !!data.kinopubAutoFresh;
   $("kinopubAuth").textContent = data.kinopubSet ? "КиноПаб подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "КиноПаб ещё не подключён.";
@@ -1025,6 +1026,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
         uspehUrl: $("uspehUrl").value.trim() || undefined,
         uspehToken: $("uspehToken").value.trim(),
         clearUspeh: $("clearUspeh").checked,
+        kinopubUrl: $("kinopubUrl").value.trim() || undefined,
         kinopubClientId: $("kinopubClientId").value.trim(),
         kinopubClientSecret: $("kinopubClientSecret").value.trim(),
         kinopubAutoFresh: $("kinopubAutoFresh").checked,
@@ -1098,18 +1100,22 @@ async function pollKinopubAuth() {
     }
     if (data.pending && data.userCode) {
       auth.className = "text-sm text-teal-300";
-      const uri = data.uri || "https://device.example/confirm";
+      const uri = data.uri || "";
       auth.replaceChildren();
-      auth.append("Откройте ");
-      const link = document.createElement("a");
-      link.className = "underline";
-      link.href = uri;
-      link.target = "_blank";
-      link.rel = "noreferrer";
-      link.textContent = uri;
       const code = document.createElement("strong");
       code.textContent = data.userCode;
-      auth.append(link, " и введите код ", code, ".");
+      if (uri) {
+        auth.append("Откройте ");
+        const link = document.createElement("a");
+        link.className = "underline";
+        link.href = uri;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        link.textContent = uri;
+        auth.append(link, " и введите код ", code, ".");
+      } else {
+        auth.append("Подтвердите устройство и введите код ", code, ".");
+      }
       kinopubPoll = window.setTimeout(pollKinopubAuth, 5000);
       return;
     }

@@ -22,9 +22,7 @@ import (
 )
 
 const (
-	kinoName   = "КиноПаб"
-	kinoAPI    = "https://api.example"
-	kinoDevice = "https://device.example/confirm"
+	kinoName = "КиноПаб"
 	// Series IDs stay inside 1<<36 plus 34 hash bits so a 5-digit episode
 	// suffix still fits in a JSON integer. Movies and live use 1<<49 / 1<<50.
 	kinoSeriesBase = 1 << 36
@@ -32,6 +30,24 @@ const (
 	kinoMovieBit   = 1 << 49
 	kinoLiveBit    = 1 << 50
 )
+
+func normalizeKinoURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		strings.ContainsAny(raw, "?#") || strings.Trim(u.EscapedPath(), "/") != "" || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("укажите HTTPS-адрес API КиноПаб без пути, параметров и данных доступа")
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return "", errors.New("некорректный порт API КиноПаб")
+		}
+	}
+	return "https://" + strings.TrimSuffix(strings.ToLower(u.Host), ":443"), nil
+}
 
 var (
 	errKinoAccess  = errors.New("доступ отклонён, проверьте подписку КиноПаб")
@@ -294,10 +310,11 @@ func parseKinoEpisode(id string) (seriesID string, season, episode int, ok bool)
 func (a *app) configureKinoLocked() {
 	id, secret := a.cfg.KinoClientID, a.cfg.KinoClientSecret
 	access, refresh := a.cfg.KinoAccess, a.cfg.KinoRefresh
+	origin := a.cfg.KinoURL
 	var cached kinoData
 	var shows map[string]seriesDetails
 	if old := a.kino; old != nil {
-		if id == old.clientID && secret == old.clientSecret {
+		if id == old.clientID && secret == old.clientSecret && origin == old.origin {
 			if a.cfg.KinoDisabled {
 				old.stop()
 				return
@@ -311,13 +328,13 @@ func (a *app) configureKinoLocked() {
 		old.stop()
 		a.kino = nil
 	}
-	if a.cfg.KinoDisabled || id == "" || secret == "" || access == "" || a.client == nil {
+	if a.cfg.KinoDisabled || origin == "" || id == "" || secret == "" || access == "" || a.client == nil {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	media := newUspehMediaClient()
 	k := &kinoClient{
-		origin: kinoAPI, clientID: id, clientSecret: secret,
+		origin: origin, clientID: id, clientSecret: secret,
 		access: access, refresh: refresh, expiry: a.cfg.KinoExpiry,
 		ctx: ctx, stop: stop, data: cached, shows: shows,
 		catalogEvery: a.cfg.CatalogRefreshEvery,
@@ -441,7 +458,7 @@ func (k *kinoClient) authView() map[string]any {
 	return map[string]any{
 		"pending":  k.device.Pending,
 		"userCode": k.device.UserCode,
-		"uri":      firstNonEmpty(k.device.URI, kinoDevice),
+		"uri":      k.device.URI,
 		"error":    k.device.LastError,
 	}
 }
@@ -1514,7 +1531,7 @@ func startKinoDevice(ctx context.Context, client *http.Client, origin, id, secre
 	}
 	return kinoDeviceAuth{
 		Code: payload.Code, UserCode: payload.UserCode,
-		URI: firstNonEmpty(payload.URI, kinoDevice), Interval: interval,
+		URI: strings.TrimSpace(payload.URI), Interval: interval,
 		Expires: time.Now().Add(expires), Pending: true,
 	}, nil
 }
@@ -1583,7 +1600,7 @@ func (a *app) kinoAuthView() map[string]any {
 		"clientSet": cfg.KinoClientID != "" && cfg.KinoClientSecret != "",
 		"connected": cfg.KinoAccess != "",
 		"pending":   false,
-		"uri":       kinoDevice,
+		"uri":       "",
 	}
 	a.cfgMu.RLock()
 	auth := a.kinoAuth
@@ -1625,22 +1642,22 @@ func (a *app) kinoAuthView() map[string]any {
 
 func (a *app) startKinoAuth(w http.ResponseWriter, r *http.Request) {
 	cfg := a.currentConfig()
-	if cfg.KinoClientID == "" || cfg.KinoClientSecret == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "сначала сохраните client_id и client_secret своего API-клиента КиноПаб"})
+	if cfg.KinoURL == "" || cfg.KinoClientID == "" || cfg.KinoClientSecret == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "сначала сохраните адрес API, client_id и client_secret своего API-клиента КиноПаб"})
 		return
 	}
 	httpClient := a.client
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
-	device, err := startKinoDevice(r.Context(), httpClient, kinoAPI, cfg.KinoClientID, cfg.KinoClientSecret)
+	device, err := startKinoDevice(r.Context(), httpClient, cfg.KinoURL, cfg.KinoClientID, cfg.KinoClientSecret)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	client := &kinoClient{
-		origin: kinoAPI, clientID: cfg.KinoClientID, clientSecret: cfg.KinoClientSecret,
+		origin: cfg.KinoURL, clientID: cfg.KinoClientID, clientSecret: cfg.KinoClientSecret,
 		api: httpClient, ctx: ctx, stop: stop, device: device,
 	}
 	a.cfgMu.Lock()

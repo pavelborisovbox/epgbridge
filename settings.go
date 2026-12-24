@@ -22,6 +22,7 @@ type localSettings struct {
 	UspehURL         string    `json:"uspeh_url,omitempty"`
 	UspehToken       string    `json:"uspeh_token,omitempty"`
 	UspehDisabled    bool      `json:"uspeh_disabled,omitempty"`
+	KinoURL          string    `json:"kinopub_url,omitempty"`
 	KinoClientID     string    `json:"kinopub_client_id,omitempty"`
 	KinoClientSecret string    `json:"kinopub_client_secret,omitempty"`
 	KinoAccess       string    `json:"kinopub_access_token,omitempty"`
@@ -44,6 +45,7 @@ type settingsPayload struct {
 	UspehToken       string  `json:"uspehToken"`
 	UspehEnabled     *bool   `json:"uspehEnabled"`
 	ClearUspeh       bool    `json:"clearUspeh"`
+	KinoURL          *string `json:"kinopubUrl"`
 	KinoClientID     string  `json:"kinopubClientId"`
 	KinoClientSecret string  `json:"kinopubClientSecret"`
 	KinoEnabled      *bool   `json:"kinopubEnabled"`
@@ -113,6 +115,9 @@ func (a *app) loadLocalSettings() {
 	}
 	a.cfg.KinoDisabled = stored.KinoDisabled
 	a.cfg.KinoAutoFresh = stored.KinoAutoFresh
+	if origin, err := normalizeKinoURL(stored.KinoURL); err == nil {
+		a.cfg.KinoURL = origin
+	}
 	a.cfg.KinoClientID = strings.TrimSpace(stored.KinoClientID)
 	a.cfg.KinoClientSecret = strings.TrimSpace(stored.KinoClientSecret)
 	a.cfg.KinoAccess = strings.TrimSpace(stored.KinoAccess)
@@ -139,6 +144,7 @@ func (a *app) saveLocalSettings(cfg config) error {
 		UspehURL:         cfg.UspehURL,
 		UspehToken:       cfg.UspehToken,
 		UspehDisabled:    cfg.UspehDisabled,
+		KinoURL:          cfg.KinoURL,
 		KinoClientID:     cfg.KinoClientID,
 		KinoClientSecret: cfg.KinoClientSecret,
 		KinoAccess:       cfg.KinoAccess,
@@ -191,6 +197,7 @@ func (a *app) settingsView() map[string]any {
 		"uspehUrl":         cfg.UspehURL,
 		"uspehSet":         cfg.UspehToken != "",
 		"uspehEnabled":     !cfg.UspehDisabled,
+		"kinopubUrl":       cfg.KinoURL,
 		"kinopubClientSet": cfg.KinoClientID != "" && cfg.KinoClientSecret != "",
 		"kinopubSet":       cfg.KinoAccess != "",
 		"kinopubEnabled":   !cfg.KinoDisabled,
@@ -274,15 +281,30 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "укажите адрес портала Успех ТВ"})
 		return
 	}
+	if payload.KinoURL != nil && strings.TrimSpace(*payload.KinoURL) != "" {
+		origin, err := normalizeKinoURL(*payload.KinoURL)
+		if err != nil {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		next.KinoURL = origin
+	}
 	applySecretUpdate(&next.KinoClientID, payload.KinoClientID, payload.ClearKino)
 	applySecretUpdate(&next.KinoClientSecret, payload.KinoClientSecret, payload.ClearKino)
 	if payload.ClearKino {
 		next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
 	}
-	if next.KinoClientID != a.cfg.KinoClientID || next.KinoClientSecret != a.cfg.KinoClientSecret {
-		if payload.KinoClientID != "" || payload.KinoClientSecret != "" || payload.ClearKino {
-			next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
-		}
+	urlChanged := next.KinoURL != a.cfg.KinoURL && a.cfg.KinoURL != ""
+	credsChanged := (next.KinoClientID != a.cfg.KinoClientID || next.KinoClientSecret != a.cfg.KinoClientSecret) &&
+		(payload.KinoClientID != "" || payload.KinoClientSecret != "" || payload.ClearKino)
+	if payload.ClearKino || urlChanged || credsChanged {
+		next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
+	}
+	if (next.KinoClientID != "" || next.KinoClientSecret != "" || next.KinoAccess != "") && next.KinoURL == "" {
+		a.cfgMu.Unlock()
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "укажите адрес API КиноПаб"})
+		return
 	}
 	applySecretUpdate(&next.TMDBAPIKey, payload.TMDBAPIKey, payload.ClearTMDB)
 	applySecretUpdate(&next.IMDbAPIKey, payload.IMDbAPIKey, payload.ClearIMDb)
@@ -304,6 +326,7 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	a.cfg.UspehURL, a.cfg.UspehToken = next.UspehURL, next.UspehToken
 	a.cfg.KinoDisabled = next.KinoDisabled
 	a.cfg.KinoAutoFresh = next.KinoAutoFresh
+	a.cfg.KinoURL = next.KinoURL
 	a.cfg.KinoClientID, a.cfg.KinoClientSecret = next.KinoClientID, next.KinoClientSecret
 	a.cfg.KinoAccess, a.cfg.KinoRefresh, a.cfg.KinoExpiry = next.KinoAccess, next.KinoRefresh, next.KinoExpiry
 	a.cfg.TMDBAPIKey, a.cfg.IMDbAPIKey, a.cfg.KinopoiskAPIKey = next.TMDBAPIKey, next.IMDbAPIKey, next.KinopoiskAPIKey

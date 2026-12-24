@@ -38,6 +38,9 @@ configuration:
   uspeh_token:
     name: Токен Успех ТВ
     description: Токен из личного кабинета. Можно также задать в настройках приложения.
+  kinopub_url:
+    name: Адрес API КиноПаб
+    description: "HTTPS-адрес API без пути. Можно также задать в настройках приложения."
   kinopub_client_id:
     name: Client ID КиноПаб
     description: client_id своего API-клиента. Можно также задать в настройках приложения.

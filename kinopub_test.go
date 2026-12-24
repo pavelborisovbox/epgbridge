@@ -142,8 +142,9 @@ func TestKinoSettingsHideSecrets(t *testing.T) {
 			t.Fatalf("bad response: %d %s", w.Code, w.Body.String())
 		}
 	}
-	save(`{"kinopubClientId":"kino-id","kinopubClientSecret":"kino-secret"}`, 200)
-	if a.settingsView()["kinopubClientSet"] != true || a.settingsView()["kinopubSet"] != false {
+	save(`{"kinopubClientId":"kino-id","kinopubClientSecret":"kino-secret"}`, 400)
+	save(`{"kinopubUrl":"https://api.example","kinopubClientId":"kino-id","kinopubClientSecret":"kino-secret"}`, 200)
+	if a.settingsView()["kinopubUrl"] != "https://api.example" || a.settingsView()["kinopubClientSet"] != true || a.settingsView()["kinopubSet"] != false {
 		t.Fatal("client credentials should be stored without treating the source as connected")
 	}
 	a.cfgMu.Lock()
@@ -155,7 +156,7 @@ func TestKinoSettingsHideSecrets(t *testing.T) {
 	b := testApp()
 	b.cfg.DataDir = a.cfg.DataDir
 	b.loadLocalSettings()
-	if b.cfg.KinoClientSecret != "kino-secret" || b.cfg.KinoAccess != "kino-access" {
+	if b.cfg.KinoURL != "https://api.example" || b.cfg.KinoClientSecret != "kino-secret" || b.cfg.KinoAccess != "kino-access" {
 		t.Fatal("credentials did not survive restart")
 	}
 	save(`{"clearKinopub":true}`, 200)
@@ -194,6 +195,24 @@ func TestKinoDeviceFlow(t *testing.T) {
 	}
 	if err := k.pollDevice(); err != nil || k.token() != "kino-access" {
 		t.Fatalf("second poll token=%q err=%v", k.token(), err)
+	}
+}
+
+func TestNormalizeKinoURL(t *testing.T) {
+	if origin, err := normalizeKinoURL(""); err != nil || origin != "" {
+		t.Fatalf("empty origin = %q err=%v", origin, err)
+	}
+	for _, raw := range []string{
+		"http://api.example", "https://", "https://user@api.example",
+		"https://api.example/path", "https://api.example?token=value",
+		"https://api.example/#fragment", "https://api.example:99999",
+	} {
+		if _, err := normalizeKinoURL(raw); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	if origin, err := normalizeKinoURL(" https://API.example:8443/ "); err != nil || origin != "https://api.example:8443" {
+		t.Fatal("unexpected origin", origin, err)
 	}
 }
 
