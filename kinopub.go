@@ -1323,7 +1323,7 @@ func (k *kinoClient) episodeStream(id string) (string, error) {
 func (k *kinoClient) bestFile(files []kinoFile) (string, error) {
 	best, score := "", -1
 	for _, file := range files {
-		raw := firstNonEmpty(kinoURL(file.URL, "hls", "hls4", "hls2", "http"), kinoURL(file.URLs, "hls", "hls4", "hls2", "http"))
+		raw := firstNonEmpty(kinoURL(file.URL, "hls4", "hls2", "hls", "http"), kinoURL(file.URLs, "hls4", "hls2", "hls", "http"))
 		link := k.absolute(raw)
 		if link == "" {
 			continue

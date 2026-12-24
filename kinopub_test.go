@@ -456,3 +456,77 @@ func TestKinoBackupRefreshesTopLists(t *testing.T) {
 		t.Fatalf("popular series = %+v", vod.popSeries)
 	}
 }
+
+func TestKinoPrefersHLS4MultiAudio(t *testing.T) {
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hls4/master.m3u8":
+			fmt.Fprint(w, "#EXTM3U\n"+
+				"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Русский (Дубляж)\",LANGUAGE=\"ru\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio-ru.m3u8\"\n"+
+				"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=NO,AUTOSELECT=YES,URI=\"audio-en.m3u8\"\n"+
+				"#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO=\"aud\"\n"+
+				"video.m3u8\n")
+		case "/hls4/audio-en.m3u8":
+			fmt.Fprint(w, "#EXTM3U\n#EXT-X-MAP:URI=\"init.m4a\"\n#EXTINF:4,\nseg1.m4s\n")
+		case "/hls4/init.m4a":
+			fmt.Fprint(w, "en-init")
+		case "/hls4/seg1.m4s":
+			fmt.Fprint(w, "en-audio")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer cdn.Close()
+
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/items/10" {
+			fmt.Fprintf(w, `{"item":{"id":10,"videos":[{"files":[{"h":1080,"url":{"hls":"%s/hls/single.m3u8","hls2":"%s/hls2/single.m3u8","hls4":"%s/hls4/master.m3u8"}}]}]}}`, cdn.URL, cdn.URL, cdn.URL)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer api.Close()
+
+	a := testApp()
+	v := newKinoVOD()
+	movieID := kinoID("movie", "10")
+	v.movies = []movie{{ID: movieID, FID: "10", Name: "MultiAudio"}}
+	v.byID[movieID], v.native[movieID] = v.movies[0], "10"
+	a.kino = &kinoClient{
+		origin: api.URL, access: "tok", api: api.Client(), media: cdn.Client(),
+		ctx: context.Background(), data: kinoData{vod: v},
+	}
+
+	mux := http.NewServeMux()
+	a.routes(mux)
+	get := func(path string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status=%d body=%s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+
+	master := get("/movie/portal/secret/" + movieID + ".m3u8")
+	if !strings.Contains(master, `NAME="Русский (Дубляж)"`) || !strings.Contains(master, `NAME="English"`) {
+		t.Fatalf("missing audio tracks in master playlist:\n%s", master)
+	}
+	if strings.Contains(master, cdn.URL) {
+		t.Fatalf("upstream URL leaked:\n%s", master)
+	}
+	matches := hlsURI.FindAllStringSubmatch(master, -1)
+	if len(matches) != 2 {
+		t.Fatalf("expected 2 rewritten audio URIs, got %d:\n%s", len(matches), master)
+	}
+	enPlaylist := get(matches[1][1])
+	enInit := hlsURI.FindStringSubmatch(enPlaylist)
+	if len(enInit) != 2 || get(enInit[1]) != "en-init" {
+		t.Fatalf("failed to proxy fMP4 init segment: %s", enPlaylist)
+	}
+	lines := strings.Split(strings.TrimSpace(enPlaylist), "\n")
+	if get(lines[len(lines)-1]) != "en-audio" {
+		t.Fatalf("failed to proxy English audio segment")
+	}
+}

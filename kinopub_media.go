@@ -14,7 +14,8 @@ import (
 func (k *kinoClient) manifest(body io.Reader, base *url.URL, prefix string) ([]byte, error) {
 	const limit = 4 << 20
 	data, err := io.ReadAll(io.LimitReader(body, limit+1))
-	if err != nil || len(data) > limit || !strings.HasPrefix(string(data), "#EXTM3U") {
+	text := strings.TrimPrefix(string(data), "\xef\xbb\xbf")
+	if err != nil || len(data) > limit || !strings.HasPrefix(text, "#EXTM3U") {
 		return nil, errors.New("некорректный HLS")
 	}
 	token := k.token()
@@ -25,13 +26,13 @@ func (k *kinoClient) manifest(body io.Reader, base *url.URL, prefix string) ([]b
 		}
 		ext := strings.ToLower(path.Ext(target.Path))
 		switch ext {
-		case ".m3u8", ".mp4", ".ts", ".m4s", ".aac", ".vtt", ".key":
+		case ".m3u8", ".mp4", ".ts", ".m4s", ".m4a", ".m4v", ".cmfv", ".cmfa", ".aac", ".vtt", ".webvtt", ".key":
 		default:
 			ext = ""
 		}
 		return prefix + k.links.put(target.String()) + ext
 	}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#") {
