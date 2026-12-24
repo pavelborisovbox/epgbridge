@@ -101,7 +101,9 @@ func TestWriteM3UDeclaresArchiveForTvgRec(t *testing.T) {
 	if len(infs) != 3 {
 		t.Fatalf("got %d EXTINF lines:\n%s", len(infs), b.String())
 	}
-	if !strings.Contains(infs[0], `catchup="shift"`) || !strings.Contains(infs[0], `catchup-days="7"`) {
+	if !strings.Contains(infs[0], `catchup="append"`) ||
+		!strings.Contains(infs[0], `catchup-source="?utc={utc}&lutc={lutc}"`) ||
+		!strings.Contains(infs[0], `catchup-days="7"`) {
 		t.Fatalf("archive channel missing catchup: %s", infs[0])
 	}
 	for _, l := range infs[1:] {

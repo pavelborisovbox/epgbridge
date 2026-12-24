@@ -218,7 +218,8 @@ func writeM3U(w io.Writer, items []playlistEntry, epgURL string) error {
 		writeAttr(bw, "tvg-chno", item.TvgChno)
 		writeAttr(bw, "tvg-rec", item.TvgRec)
 		if days := archiveDays(item.TvgRec); days > 0 {
-			writeAttr(bw, "catchup", "shift")
+			writeAttr(bw, "catchup", "append")
+			writeAttr(bw, "catchup-source", "?utc={utc}&lutc={lutc}")
 			writeAttr(bw, "catchup-days", strconv.Itoa(days))
 		}
 		if _, err := fmt.Fprintf(bw, ",%s\n", item.Name); err != nil {
