@@ -96,8 +96,8 @@ func TestUspehXtream(t *testing.T) {
 	a.lib = newLibrary()
 	a.lib.ApplyPlaylist(sampleItems())
 	a.epgIndex = sampleIndex()
-	if len(a.xtreamLiveCategories()) != 0 || len(a.xtreamLiveStreams(req, "")) != 0 {
-		t.Fatal("Xtream should not expose live channels")
+	if len(a.xtreamLiveStreams(req, "")) != len(a.playlistStreams(req, "")) {
+		t.Fatal("Xtream should expose only playlist channels")
 	}
 	a.lib = nil
 	portal := a.cat

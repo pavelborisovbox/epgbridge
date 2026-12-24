@@ -42,6 +42,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/panel_api.php", a.handlePlayerAPI)
 	mux.HandleFunc("/xmltv.php", a.handleXMLTV)
 	mux.HandleFunc("/live/", a.handlePlayback)
+	mux.HandleFunc("/timeshift/", a.handleTimeshift)
 	mux.HandleFunc("/movie/", a.handlePlayback)
 	mux.HandleFunc("/series/", a.handlePlayback)
 	mux.HandleFunc("/uspeh/", a.handlePlayback)

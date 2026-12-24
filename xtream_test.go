@@ -50,15 +50,20 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_live_categories", nil)
 	rec = httptest.NewRecorder()
 	a.handlePlayerAPI(rec, req)
-	if strings.TrimSpace(rec.Body.String()) != "[]" {
+	var liveCats []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &liveCats); err != nil || len(liveCats) != 2 {
 		t.Fatalf("live categories = %s", rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_live_streams", nil)
 	rec = httptest.NewRecorder()
 	a.handlePlayerAPI(rec, req)
-	if strings.TrimSpace(rec.Body.String()) != "[]" {
+	var liveStreams []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &liveStreams); err != nil || len(liveStreams) != 3 {
 		t.Fatalf("live = %s", rec.Body.String())
+	}
+	if liveStreams[0]["tv_archive"] != float64(1) || liveStreams[0]["tv_archive_duration"] != float64(7) {
+		t.Fatalf("archive fields = %#v", liveStreams[0])
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/player_api.php?username=portal&password=secret&action=get_vod_streams", nil)
