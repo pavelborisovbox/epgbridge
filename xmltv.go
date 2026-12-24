@@ -274,7 +274,7 @@ func appendFilteredProgrammes(src epgSourceFile, keepByID map[string]epgChannel,
 			continue
 		}
 		start = rewriteAttr(start, "channel", mapped)
-		if err := copyElement(dec, enc, start); err != nil {
+		if err := copyProgrammeElement(dec, enc, start); err != nil {
 			return 0, read, err
 		}
 		programmes++
