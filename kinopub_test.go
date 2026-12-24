@@ -389,6 +389,30 @@ func TestKinoTopLists(t *testing.T) {
 	if len(vod.movieCats) != 3 {
 		t.Fatalf("movie categories=%d, want 3", len(vod.movieCats))
 	}
+
+	a := testApp()
+	a.cat = nil
+	a.kino = k
+	allMovies := a.xtreamMovies("")
+	if len(allMovies) != 3 {
+		t.Fatalf("deduped movies=%d, want 3", len(allMovies))
+	}
+	seenIDs := map[int]bool{}
+	catCounts := map[string]int{}
+	for _, m := range allMovies {
+		id := m["stream_id"].(int)
+		if seenIDs[id] {
+			t.Fatalf("duplicate stream_id %d in get_vod_streams", id)
+		}
+		seenIDs[id] = true
+		catCounts[m["category_id"].(string)]++
+	}
+	if catCounts[kinoID("category", "movie:fresh")] != 1 || catCounts[kinoID("category", "movie:popular")] != 1 || catCounts[kinoID("category", "movie")] != 1 {
+		t.Fatalf("unexpected category distribution: %v", catCounts)
+	}
+	if len(a.xtreamSeries("")) != 1 {
+		t.Fatalf("deduped series=%d, want 1", len(a.xtreamSeries("")))
+	}
 }
 
 func TestKinoBackupRefreshesTopLists(t *testing.T) {

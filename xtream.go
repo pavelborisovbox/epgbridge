@@ -161,11 +161,16 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 		movies = append(movies, kino.movies...)
 	}
 	out := make([]map[string]any, 0, len(movies))
+	seen := make(map[string]bool, len(movies))
 	num := 1
 	for _, item := range movies {
 		if categoryID != "" && item.CategoryID != categoryID {
 			continue
 		}
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
 		out = append(out, map[string]any{
 			"num":                 num,
 			"name":                item.Name,
@@ -203,11 +208,16 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 		items = append(items, extra.series...)
 	}
 	out := make([]map[string]any, 0, len(items))
+	seen := make(map[string]bool, len(items))
 	num := 1
 	for _, item := range items {
 		if categoryID != "" && item.CategoryID != categoryID && !categories[item.ID][categoryID] {
 			continue
 		}
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
 		out = append(out, map[string]any{
 			"num":              num,
 			"name":             item.Name,
