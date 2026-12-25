@@ -88,7 +88,6 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"seasons": []any{}, "info": map[string]any{}, "episodes": map[string]any{}})
 			return
 		}
-		details = a.applyEpisodeArtwork(r.Context(), details)
 		writeJSON(w, http.StatusOK, a.xtreamSeriesInfo(details))
 	case "get_short_epg", "get_simple_data_table":
 		writeJSON(w, http.StatusOK, map[string]any{"epg_listings": []any{}})
@@ -246,17 +245,17 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 			"num":              num,
 			"name":             item.Name,
 			"series_id":        atoiDefault(item.ID),
-			"cover":            a.playerImageURL(a.cachedSeriesCover(item.ID, betterPosterURL(item.Cover))),
+			"cover":            a.playerImageURL(betterPosterURL(item.Cover)),
 			"plot":             item.Plot,
-			"cast":             a.cachedSeriesField(item.ID, "cast"),
-			"director":         a.cachedSeriesField(item.ID, "director"),
-			"genre":            firstNonEmpty(item.Genre, a.cachedSeriesField(item.ID, "genre")),
+			"cast":             item.Cast,
+			"director":         item.Director,
+			"genre":            item.Genre,
 			"releaseDate":      item.Year,
 			"last_modified":    item.Added,
-			"rating":           firstNonEmpty(item.Rating, a.cachedSeriesField(item.ID, "rating")),
+			"rating":           item.Rating,
 			"rating_5based":    0,
-			"backdrop_path":    seriesBackdrop(series{Backdrop: a.cachedSeriesField(item.ID, "backdrop")}),
-			"youtube_trailer":  a.cachedSeriesField(item.ID, "trailer"),
+			"backdrop_path":    []string{},
+			"youtube_trailer":  item.Trailer,
 			"episode_run_time": "",
 			"category_id":      item.CategoryID,
 		})

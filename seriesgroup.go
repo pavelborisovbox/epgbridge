@@ -641,13 +641,6 @@ func remapSeriesEpisodes(details seriesDetails, source series, groupID string) s
 	return out
 }
 
-func seriesArtworkSeasonHint(details seriesDetails) int {
-	if season := parseSeriesSeason(details.Info.Name); season > 0 {
-		return season
-	}
-	return details.Info.LookupSeason
-}
-
 func absInt(v int) int {
 	if v < 0 {
 		return -v

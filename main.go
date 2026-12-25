@@ -110,15 +110,6 @@ type app struct {
 	cat   *catalog
 	vod   catalogStatus
 
-	tmdbMu sync.Mutex
-	tmdb   *tmdbCache
-
-	omdbMu sync.Mutex
-	omdb   *omdbCache
-
-	kinopoiskMu sync.Mutex
-	kinopoisk   *kinopoiskCache
-
 	posterMu sync.Mutex
 	posters  *posterCache
 }

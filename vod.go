@@ -22,9 +22,6 @@ func (a *app) visibleCatalogLocked() *catalog {
 func (a *app) startVOD() {
 	a.loadLocalSettings()
 	a.loadCatalog()
-	a.loadTMDBCache()
-	a.loadOMDbCache()
-	a.loadKinopoiskCache()
 	a.loadPosterCache()
 	a.cfgMu.Lock()
 	a.configureUspehLocked()
@@ -92,7 +89,6 @@ func (a *app) vodStatusView() map[string]any {
 		"series":         st.Series + shows + kinoShows,
 		"categories":     st.Categories,
 		"portalReady":    cfg.portalActive(),
-		"tmdbReady":      cfg.TMDBAPIKey != "",
 		"imdbReady":      cfg.IMDbAPIKey != "",
 		"kinopoiskReady": cfg.KinopoiskAPIKey != "",
 		"xtreamUsername": cfg.XtreamUsername,

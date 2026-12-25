@@ -41,7 +41,4 @@ func TestSettingsCheckKeys(t *testing.T) {
 	if payload["kinopoisk"]["ok"] != true {
 		t.Fatalf("kinopoisk = %#v", payload["kinopoisk"])
 	}
-	if payload["tmdb"]["ok"] != false {
-		t.Fatalf("tmdb = %#v", payload["tmdb"])
-	}
 }
