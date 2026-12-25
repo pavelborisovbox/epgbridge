@@ -61,6 +61,8 @@ type ageRatingStore struct {
 	entries      map[string]ageRatingEntry
 	running      bool
 	currentTitle string
+	scanPos      int
+	scanTotal    int
 	tmdbPaused   time.Time
 	kpPaused     time.Time
 	omdbPaused   time.Time
@@ -185,6 +187,34 @@ func parseMPAAAge(raw string) (int, bool) {
 	}
 }
 
+func splitSearchTitles(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		key := strings.ToLower(s)
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, s)
+		}
+	}
+	if strings.Contains(name, " / ") {
+		for _, part := range strings.Split(name, " / ") {
+			add(part)
+		}
+	} else {
+		add(name)
+	}
+	return out
+}
+
 func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (int, bool, error) {
 	cfg := a.currentConfig()
 	if strings.TrimSpace(cfg.KinopoiskAPIKey) == "" {
@@ -192,10 +222,15 @@ func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (
 	}
 	kpID := strings.TrimSpace(cand.KinopoiskID)
 	if kpID == "" {
-		// Search by title + year
+		// Search by title + year (use first Russian part if "RU / EN")
+		titles := splitSearchTitles(cand.Name)
+		query := cand.Name
+		if len(titles) > 0 {
+			query = titles[0]
+		}
 		base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
 		q := url.Values{}
-		q.Set("keyword", cand.Name)
+		q.Set("keyword", query)
 		q.Set("page", "1")
 		var searchResp struct {
 			Films []struct {
@@ -255,7 +290,13 @@ func (a *app) lookupOMDbAge(ctx context.Context, cand ageRatingCandidate) (int, 
 	if cand.IMDbID != "" {
 		q.Set("i", cand.IMDbID)
 	} else {
-		q.Set("t", cand.Name)
+		titles := splitSearchTitles(cand.Name)
+		title := cand.Name
+		if len(titles) > 0 {
+			// OMDb works best with the original/English part ("RU / EN" -> last part).
+			title = titles[len(titles)-1]
+		}
+		q.Set("t", title)
 		if cand.Year != "" {
 			q.Set("y", cand.Year)
 		}
@@ -358,6 +399,7 @@ func (a *app) kidsStatus() map[string]any {
 	checked, passed, pending := 0, 0, 0
 	running := false
 	currentTitle := ""
+	scanPos, scanTotal := 0, 0
 	kpPaused, omdbPaused := false, false
 	nextRunAt := ""
 	lastErr := ""
@@ -366,6 +408,8 @@ func (a *app) kidsStatus() map[string]any {
 		a.ageRatings.mu.RLock()
 		running = a.ageRatings.running
 		currentTitle = a.ageRatings.currentTitle
+		scanPos = a.ageRatings.scanPos
+		scanTotal = a.ageRatings.scanTotal
 		kpPaused = now.Before(a.ageRatings.kpPaused)
 		omdbPaused = now.Before(a.ageRatings.omdbPaused)
 		if !running && now.Before(a.ageRatings.nextRunAt) {
@@ -405,6 +449,8 @@ func (a *app) kidsStatus() map[string]any {
 		"running":      running,
 		"state":        state,
 		"currentTitle": currentTitle,
+		"scanPos":      scanPos,
+		"scanTotal":    scanTotal,
 		"nextRunAt":    nextRunAt,
 		"kpPaused":     kpPaused,
 		"omdbPaused":   omdbPaused,
@@ -505,29 +551,34 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 	}
 
 	if tmdbID == 0 {
-		q := url.Values{}
-		q.Set("query", cand.Name)
-		q.Set("language", "ru-RU")
 		path := "/search/movie"
 		if cand.IsSeries {
 			path = "/search/tv"
+		}
+		for _, title := range splitSearchTitles(cand.Name) {
+			q := url.Values{}
+			q.Set("query", title)
+			q.Set("language", "ru-RU")
 			if cand.Year != "" {
-				q.Set("first_air_date_year", cand.Year)
+				if cand.IsSeries {
+					q.Set("first_air_date_year", cand.Year)
+				} else {
+					q.Set("year", cand.Year)
+				}
 			}
-		} else if cand.Year != "" {
-			q.Set("year", cand.Year)
-		}
-		u, headers := tmdbRequestAuth(base+path+"?"+q.Encode(), key)
-		var searchResp struct {
-			Results []struct {
-				ID int `json:"id"`
-			} `json:"results"`
-		}
-		if err := a.ageHTTPGet(ctx, u, headers, &searchResp); err != nil {
-			return 0, false, err
-		}
-		if len(searchResp.Results) > 0 {
-			tmdbID = searchResp.Results[0].ID
+			u, headers := tmdbRequestAuth(base+path+"?"+q.Encode(), key)
+			var searchResp struct {
+				Results []struct {
+					ID int `json:"id"`
+				} `json:"results"`
+			}
+			if err := a.ageHTTPGet(ctx, u, headers, &searchResp); err != nil {
+				return 0, false, err
+			}
+			if len(searchResp.Results) > 0 {
+				tmdbID = searchResp.Results[0].ID
+				break
+			}
 		}
 	}
 	if tmdbID == 0 {
@@ -601,16 +652,27 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		a.ageRatings.mu.Lock()
 		a.ageRatings.running = false
 		a.ageRatings.currentTitle = ""
+		a.ageRatings.scanPos = 0
+		a.ageRatings.scanTotal = 0
 		a.ageRatings.mu.Unlock()
 	}()
 
 	cands := a.kidsCandidates()
+	a.ageRatings.mu.Lock()
+	a.ageRatings.scanPos = 0
+	a.ageRatings.scanTotal = len(cands)
+	a.ageRatings.mu.Unlock()
+
 	tmdbRejected, kpRejected, omdbRejected := false, false, false
 	transientErrs := 0
-	for _, cand := range cands {
+	hadDeferred := false
+	for i, cand := range cands {
 		if ctx.Err() != nil {
 			return
 		}
+		a.ageRatings.mu.Lock()
+		a.ageRatings.scanPos = i + 1
+		a.ageRatings.mu.Unlock()
 		if _, ok := a.ageRatings.get(cand.Key); ok {
 			continue
 		}
@@ -743,6 +805,31 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		if clean {
 			a.ageRatings.set(cand.Key, ageRatingEntry{Age: 99, Source: "none", Status: ageStatusUnknown, CheckedAt: time.Now()})
 			transientErrs = 0
+		} else {
+			hadDeferred = true
+		}
+	}
+	if hadDeferred {
+		now := time.Now()
+		cfg := a.currentConfig()
+		a.ageRatings.mu.RLock()
+		tmdbUntil, kpUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.kpPaused, a.ageRatings.omdbPaused
+		a.ageRatings.mu.RUnlock()
+		var nextAt time.Time
+		for _, pair := range []struct {
+			has   bool
+			until time.Time
+		}{
+			{strings.TrimSpace(cfg.TMDBAPIKey) != "", tmdbUntil},
+			{strings.TrimSpace(cfg.KinopoiskAPIKey) != "", kpUntil},
+			{strings.TrimSpace(cfg.IMDbAPIKey) != "", omdbUntil},
+		} {
+			if pair.has && now.Before(pair.until) && (nextAt.IsZero() || pair.until.Before(nextAt)) {
+				nextAt = pair.until
+			}
+		}
+		if !nextAt.IsZero() {
+			a.scheduleKidsResume(nextAt)
 		}
 	}
 	log.Printf("kids age scan finished: %d candidates", len(cands))

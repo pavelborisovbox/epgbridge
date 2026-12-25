@@ -208,3 +208,44 @@ func TestAgeScanTMDBMovieAndSeries(t *testing.T) {
 		t.Fatalf("series:2 = %+v ok=%v, want tmdb age 6", s, ok)
 	}
 }
+
+func TestAgeScanTMDBSplitsDualTitle(t *testing.T) {
+	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search/movie":
+			if r.URL.Query().Get("query") == "Home Alone" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": 771}}})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
+			}
+		case "/movie/771/release_dates":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"iso_3166_1": "US", "release_dates": []map[string]any{{"certification": "PG"}}},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tmdbSrv.Close()
+
+	a := testApp()
+	a.cfg.TMDBAPIKey = "v3-key"
+	a.cfg.TMDBBaseURL = tmdbSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{
+		data: kinoData{
+			vod: &kinoVOD{
+				movies: []movie{{ID: "1", Name: "Один дома / Home Alone", Year: "1990", Genre: "Комедия, Семейный"}},
+			},
+		},
+	}
+
+	a.runKidsAgeScan(context.Background())
+
+	m, ok := a.ageRatings.get("movie:1")
+	if !ok || m.Status != ageStatusOK || m.Source != "tmdb" || m.Age != 6 {
+		t.Fatalf("movie:1 = %+v ok=%v, want tmdb age 6 via split title", m, ok)
+	}
+}

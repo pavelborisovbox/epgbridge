@@ -1043,10 +1043,16 @@ function renderKidsStatus(st) {
   const total = st.candidates || 0;
   const checked = st.checked || 0;
   const pct = total > 0 ? Math.round((checked * 100) / total) : 0;
-  const parts = [
-    `Обработано: ${checked} / ${total} (${pct}%)`,
-    `подходит (до ${st.maxAge}+): ${st.passed || 0}`,
-  ];
+  const parts = [];
+  if (st.running && st.scanTotal > 0) {
+    const scanPos = st.scanPos || 0;
+    const scanPct = Math.round((scanPos * 100) / st.scanTotal);
+    parts.push(`Проход: ${scanPos} / ${st.scanTotal} (${scanPct}%)`);
+    parts.push(`в кэше: ${checked}`);
+  } else {
+    parts.push(`Проверено: ${checked} / ${total} (${pct}%)`);
+  }
+  parts.push(`подходит (до ${st.maxAge}+): ${st.passed || 0}`);
   if (st.running) {
     parts.push(st.currentTitle ? `идёт проверка: ${st.currentTitle}` : "идёт проверка…");
   } else if (st.state === "paused" && st.nextRunAt) {
