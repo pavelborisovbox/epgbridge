@@ -11,8 +11,7 @@ import (
 )
 
 func (a *app) xtreamAuth(user, pass string) bool {
-	cfg := a.currentConfig()
-	return user != "" && pass != "" && user == cfg.XtreamUsername && pass == cfg.XtreamPassword
+	return a.xtreamAuthRole(user, pass) != xtreamRoleNone
 }
 
 func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +19,8 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 	user := firstNonEmpty(r.Form.Get("username"), r.URL.Query().Get("username"))
 	pass := firstNonEmpty(r.Form.Get("password"), r.URL.Query().Get("password"))
 	action := firstNonEmpty(r.Form.Get("action"), r.URL.Query().Get("action"))
-	if !a.xtreamAuth(user, pass) {
+	role := a.xtreamAuthRole(user, pass)
+	if role == xtreamRoleNone {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user_info": map[string]any{"auth": 0, "status": "Disabled"},
 		})
@@ -31,16 +31,40 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 	case "", "get_account_info":
 		writeJSON(w, http.StatusOK, a.accountInfo(r, user, pass))
 	case "get_live_categories":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsLiveCategories())
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamLiveCategories())
 	case "get_live_streams":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsLiveStreams(r, r.Form.Get("category_id")))
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamLiveStreams(r, r.Form.Get("category_id")))
 	case "get_vod_categories":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsCategories(true))
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamCategories(true))
 	case "get_series_categories":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsCategories(false))
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamCategories(false))
 	case "get_vod_streams":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsMovies(r.Form.Get("category_id")))
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamMovies(r.Form.Get("category_id")))
 	case "get_series":
+		if role == xtreamRoleKids {
+			writeJSON(w, http.StatusOK, a.kidsSeries(r.Form.Get("category_id")))
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamSeries(r.Form.Get("category_id")))
 	case "get_vod_info":
 		id := firstNonEmpty(r.Form.Get("vod_id"), r.URL.Query().Get("vod_id"))

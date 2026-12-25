@@ -184,6 +184,38 @@
           </div>
           <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
             <label class="catalog-switch">
+              <span>Детский плейлист (Xtream)</span>
+              <span id="kidsSwitchState" aria-hidden="true">Выключен</span>
+              <input id="kidsEnabled" type="checkbox" role="switch">
+            </label>
+            <div id="kidsFields" class="grid gap-2">
+              <div class="grid gap-2 sm:grid-cols-3">
+                <label class="grid gap-1 text-sm text-slate-300">Логин для детской
+                  <input id="kidsUsername" type="text" autocomplete="off" spellcheck="false" placeholder="kids" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+                </label>
+                <label class="grid gap-1 text-sm text-slate-300">Пароль (пусто = как основной)
+                  <input id="kidsPassword" type="password" autocomplete="off" placeholder="совпадает с Xtream" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+                </label>
+                <label class="grid gap-1 text-sm text-slate-300">Макс. возраст
+                  <select id="kidsMaxAge" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400">
+                    <option value="0">0+</option>
+                    <option value="6">6+</option>
+                    <option value="12">12+</option>
+                    <option value="16">16+</option>
+                  </select>
+                </label>
+              </div>
+              <label class="grid gap-1 text-sm text-slate-300">Детские группы ТВ (через запятую; пусто — все с «дет» в названии)
+                <input id="kidsTvGroups" type="text" autocomplete="off" placeholder="Детям, детские" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              </label>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span id="kidsScanStatus" class="text-sm text-slate-400">Загрузка статуса проверки…</span>
+                <button id="kidsScanBtn" type="button" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-100 hover:border-teal-400">Проверить возраст</button>
+              </div>
+            </div>
+          </div>
+          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+            <label class="catalog-switch">
               <span>VPortal</span>
               <span id="portalSwitchState" aria-hidden="true">Загрузка…</span>
               <input id="portalEnabled" type="checkbox" role="switch">

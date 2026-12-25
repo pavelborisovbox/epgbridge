@@ -58,6 +58,7 @@ func (a *app) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/vod/refresh", a.protect(a.handleVODRefresh))
 	mux.HandleFunc("/api/settings", a.protect(a.handleSettingsAPI))
 	mux.HandleFunc("/api/settings/check", a.protect(a.handleSettingsCheck))
+	mux.HandleFunc("/api/kids", a.protect(a.handleKidsAPI))
 	mux.HandleFunc("/api/kinopub/auth", a.protect(a.handleKinoAuth))
 	mux.HandleFunc("/api/kinopub/refresh", a.protect(a.handleKinoRefresh))
 	mux.HandleFunc("/api/kinopub/backup", a.protect(a.handleKinoBackup))

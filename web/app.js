@@ -976,6 +976,13 @@ function applySettingsView(data) {
   $("publicUrl").value = data.publicUrl || "";
   $("xtreamUsername").value = data.xtreamUsername || "";
   $("xtreamPassword").placeholder = data.xtreamSet ? "пароль сохранён, введите новый чтобы заменить" : "пароль Xtream";
+  $("kidsEnabled").checked = !!data.kidsEnabled;
+  $("kidsSwitchState").textContent = data.kidsEnabled ? "Включён" : "Выключен";
+  $("kidsUsername").value = data.kidsUsername || "kids";
+  $("kidsPassword").placeholder = data.kidsPasswordSet ? "отдельный пароль сохранён" : "совпадает с Xtream";
+  $("kidsMaxAge").value = String(data.kidsMaxAge ?? 12);
+  $("kidsTvGroups").value = (data.kidsTvGroups || []).join(", ");
+  loadKidsStatus();
   renderSourceSwitch("portal", data.portalConfigured, data.portalEnabled);
   renderSourceSwitch("uspeh", data.uspehSet, data.uspehEnabled);
   renderSourceSwitch("kinopub", data.kinopubSet, data.kinopubEnabled);
@@ -1012,6 +1019,38 @@ $("clearUspeh").addEventListener("change", () => {
   $("uspehToken").disabled = $("clearUspeh").checked;
 });
 
+function renderKidsStatus(st) {
+  if (!st || !$("kidsScanStatus")) return;
+  const parts = [
+    `Кандидатов: ${st.candidates || 0}`,
+    `проверено: ${st.checked || 0}`,
+    `подходит (до ${st.maxAge}+): ${st.passed || 0}`,
+  ];
+  if (st.running) parts.push("идёт проверка…");
+  if (st.lastError) parts.push(st.lastError);
+  $("kidsScanStatus").textContent = parts.join(" · ");
+  $("kidsScanBtn").disabled = !!st.running;
+}
+
+async function loadKidsStatus() {
+  try {
+    renderKidsStatus(await api("/api/kids"));
+  } catch {}
+}
+
+$("kidsEnabled").addEventListener("change", () => {
+  $("kidsSwitchState").textContent = $("kidsEnabled").checked ? "Включён" : "Выключен";
+});
+
+$("kidsScanBtn").addEventListener("click", async () => {
+  try {
+    renderKidsStatus(await api("/api/kids", { method: "POST" }));
+    toast("Проверка возрастных рейтингов запущена.");
+  } catch (err) {
+    toast(err.message || "Не удалось запустить проверку.");
+  }
+});
+
 $("settingsForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   showSettingsError("");
@@ -1022,6 +1061,11 @@ $("settingsForm").addEventListener("submit", async (event) => {
         publicUrl: $("publicUrl").value.trim(),
         xtreamUsername: $("xtreamUsername").value.trim(),
         xtreamPassword: $("xtreamPassword").value.trim(),
+        kidsEnabled: $("kidsEnabled").checked,
+        kidsUsername: $("kidsUsername").value.trim(),
+        kidsPassword: $("kidsPassword").value.trim(),
+        kidsMaxAge: Number($("kidsMaxAge").value),
+        kidsTvGroups: $("kidsTvGroups").value.split(",").map(s => s.trim()).filter(Boolean),
         portalLink: $("portalLink").value.trim(),
         uspehUrl: $("uspehUrl").value.trim() || undefined,
         uspehToken: $("uspehToken").value.trim(),
@@ -1040,6 +1084,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
       }),
     });
     $("xtreamPassword").value = "";
+    $("kidsPassword").value = "";
     $("portalLink").value = "";
     $("uspehToken").value = "";
     $("uspehToken").disabled = false;

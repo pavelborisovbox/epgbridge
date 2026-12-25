@@ -304,7 +304,11 @@ func TestKinoCacheAndFreshSync(t *testing.T) {
 			fmt.Fprint(w, `{"items":[{"id":1,"title":"Old Movie"}],"pagination":{"total":5,"current":2,"perpage":50,"total_items":250}}`)
 			return
 		}
-		fmt.Fprint(w, `{"items":[{"id":2,"title":"Old Show"}],"pagination":{"total":5,"current":1,"perpage":50,"total_items":250}}`)
+		if kind == "serial" {
+			fmt.Fprint(w, `{"items":[{"id":2,"title":"Old Show"}],"pagination":{"total":5,"current":1,"perpage":50,"total_items":250}}`)
+			return
+		}
+		fmt.Fprint(w, `{"items":[],"pagination":{"total":1,"current":1,"perpage":50,"total_items":0}}`)
 	}))
 	defer api.Close()
 
@@ -328,8 +332,8 @@ func TestKinoCacheAndFreshSync(t *testing.T) {
 	if len(v.movies) != 2 || len(v.series) != 1 {
 		t.Fatalf("after fresh sync: movies=%d series=%d, want 2 and 1", len(v.movies), len(v.series))
 	}
-	if freshRequests != 3 {
-		t.Fatalf("freshRequests=%d, want 3 (2 movie pages + 1 serial page)", freshRequests)
+	if freshRequests != 5 {
+		t.Fatalf("freshRequests=%d, want 5 (2 movie + 1 documovie + 1 serial + 1 docuserial)", freshRequests)
 	}
 }
 

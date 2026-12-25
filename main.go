@@ -40,6 +40,11 @@ type config struct {
 	KinoAutoFresh        bool
 	XtreamUsername       string
 	XtreamPassword       string
+	KidsEnabled          bool
+	KidsUsername         string
+	KidsPassword         string
+	KidsMaxAge           int
+	KidsTVGroups         []string
 	CatalogRefreshEvery  time.Duration
 	TMDBAPIKey           string
 	TMDBBaseURL          string
@@ -86,6 +91,7 @@ type app struct {
 	uspeh               *uspehClient
 	kino                *kinoClient
 	kinoAuth            *kinoAuthState
+	ageRatings          *ageRatingStore
 	client              *http.Client
 	logos               *logoCache
 
@@ -152,9 +158,10 @@ func main() {
 				return nil
 			},
 		},
-		logos:   newLogoCache(filepath.Join(cfg.DataDir, "logos")),
-		lib:     newLibrary(),
-		sources: &SourceStore{},
+		logos:      newLogoCache(filepath.Join(cfg.DataDir, "logos")),
+		ageRatings: newAgeRatingStore(cfg.DataDir),
+		lib:        newLibrary(),
+		sources:    &SourceStore{},
 	}
 	if err := a.loadSecret(); err != nil {
 		log.Fatal(err)

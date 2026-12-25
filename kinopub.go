@@ -54,8 +54,8 @@ var (
 	errKinoRetry   = errors.New("API КиноПаб временно недоступен")
 	errKinoNetwork = errors.New("сеть КиноПаб недоступна")
 	errKinoPending = errors.New("authorization_pending")
-	kinoMovieTypes = []string{"movie"}
-	kinoShowTypes  = []string{"serial"}
+	kinoMovieTypes = []string{"movie", "documovie"}
+	kinoShowTypes  = []string{"serial", "docuserial"}
 )
 
 type kinoAuthState struct {
@@ -155,6 +155,8 @@ type kinoItem struct {
 	Director        string       `json:"director"`
 	Duration        kinoDuration `json:"duration"`
 	Rating          flexString   `json:"rating"`
+	KinopoiskID     flexString   `json:"kinopoisk"`
+	IMDbID          flexString   `json:"imdb"`
 	KinopoiskRating flexString   `json:"kinopoisk_rating"`
 	IMDbRating      flexString   `json:"imdb_rating"`
 	Genres          []kinoNamed  `json:"genres"`
@@ -664,10 +666,16 @@ func (v *kinoVOD) rebuildCategories() {
 
 	if len(v.movies) > 0 {
 		mainID := kinoID("category", "movie")
+		docuID := kinoID("category", "documovie")
 		freshID := kinoID("category", "movie:fresh")
 		popID := kinoID("category", "movie:popular")
+		hasDocu := false
 		for i := range v.movies {
-			v.movies[i].CategoryID = mainID
+			if v.movies[i].CategoryID == docuID {
+				hasDocu = true
+			} else {
+				v.movies[i].CategoryID = mainID
+			}
 			v.byID[v.movies[i].ID] = v.movies[i]
 		}
 		byYear := append([]movie(nil), v.movies...)
@@ -696,14 +704,23 @@ func (v *kinoVOD) rebuildCategories() {
 			{ID: popID, Name: "Популярное"},
 			{ID: mainID, Name: kinoName},
 		}
+		if hasDocu {
+			v.movieCats = append(v.movieCats, category{ID: docuID, Name: kinoTypeNames["documovie"]})
+		}
 	}
 
 	if len(v.series) > 0 {
 		mainID := kinoID("category", "serial")
+		docuID := kinoID("category", "docuserial")
 		freshID := kinoID("category", "serial:fresh")
 		popID := kinoID("category", "serial:popular")
+		hasDocu := false
 		for i := range v.series {
-			v.series[i].CategoryID = mainID
+			if v.series[i].CategoryID == docuID {
+				hasDocu = true
+			} else {
+				v.series[i].CategoryID = mainID
+			}
 			v.shows[v.series[i].ID] = v.series[i]
 		}
 		byYear := append([]series(nil), v.series...)
@@ -731,6 +748,9 @@ func (v *kinoVOD) rebuildCategories() {
 			{ID: freshID, Name: "Новинки"},
 			{ID: popID, Name: "Популярное"},
 			{ID: mainID, Name: kinoName},
+		}
+		if hasDocu {
+			v.seriesCats = append(v.seriesCats, category{ID: docuID, Name: kinoTypeNames["docuserial"]})
 		}
 	}
 }
@@ -1181,6 +1201,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		m := movie{
 			ID: id, Name: item.Title, CategoryID: catID, Genre: genreStr,
 			Plot: item.Plot, Icon: poster, Year: item.Year.String(), Rating: rating,
+			KinopoiskID: item.KinopoiskID.String(), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 			DurationSec: item.Duration.Total, FID: native,
 		}
 		if m.DurationSec == 0 {
@@ -1198,6 +1219,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		ID: id, Name: item.Title, CategoryID: catID,
 		Cover: poster, Plot: item.Plot, Year: item.Year.String(), Rating: rating,
 		Cast: item.Cast, Director: item.Director, Genre: genreStr,
+		KinopoiskID: item.KinopoiskID.String(), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 		Trailer: item.Trailer.URL, FID: native, DurationSec: item.Duration.Average,
 	}
 	v.series = append(v.series, s)
