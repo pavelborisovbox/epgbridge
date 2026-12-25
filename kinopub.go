@@ -75,6 +75,7 @@ type kinoClient struct {
 	catalogEvery time.Duration
 	freshEvery   time.Duration
 	cachePath    string
+	externalIDs  bool
 	autoFresh    func() bool
 	persist      func(access, refresh string, expiry time.Time)
 
@@ -446,14 +447,25 @@ func (k *kinoClient) status() (int, int, bool, map[string]any) {
 		return 0, 0, false, nil
 	}
 	k.mu.RLock()
-	defer k.mu.RUnlock()
 	var movies, shows int
 	if v := k.data.vod; v != nil {
 		movies, shows = len(v.movies), len(v.series)
 	}
-	return movies, shows, k.updating, map[string]any{
-		"channels": len(k.data.channels), "movies": movies, "series": shows,
-		"updating": k.updating, "error": k.lastErr,
+	updated := k.lastFull
+	if k.lastFresh.After(updated) {
+		updated = k.lastFresh
+	}
+	nextFull, nextFresh := k.nextFull, k.nextVOD
+	channels, updating, lastErr := len(k.data.channels), k.updating, k.lastErr
+	k.mu.RUnlock()
+	next := nextFull
+	if k.autoFresh != nil && k.autoFresh() && !nextFresh.IsZero() && (next.IsZero() || nextFresh.Before(next)) {
+		next = nextFresh
+	}
+	return movies, shows, updating, map[string]any{
+		"channels": channels, "movies": movies, "series": shows,
+		"updating": updating, "error": lastErr,
+		"updatedAt": formatTime(updated), "nextAt": formatTime(next),
 	}
 }
 
@@ -497,17 +509,22 @@ func (k *kinoClient) refreshCatalog(force bool) {
 	hasCatalog := k.data.vod != nil && (len(k.data.vod.movies) > 0 || len(k.data.vod.series) > 0)
 	wantFull := force || !hasCatalog || k.nextFull.IsZero() || !now.Before(k.nextFull)
 	wantFresh := !wantFull && k.autoFresh != nil && k.autoFresh() && (k.nextVOD.IsZero() || !now.Before(k.nextVOD))
+	hasChannels := len(k.data.channels) > 0
 	k.mu.Unlock()
 
-	next, chErr := k.channels()
 	var err error
-	if chErr == nil {
-		k.mu.Lock()
-		next.vod = k.data.vod
-		k.data = next
-		k.mu.Unlock()
-	} else if errors.Is(chErr, errKinoAccess) {
-		err = chErr
+	var chErr error
+	if wantFull || !hasChannels {
+		var next kinoData
+		next, chErr = k.channels()
+		if chErr == nil {
+			k.mu.Lock()
+			next.vod = k.data.vod
+			k.data = next
+			k.mu.Unlock()
+		} else if errors.Is(chErr, errKinoAccess) {
+			err = chErr
+		}
 	}
 	if err == nil {
 		if topErr := k.refreshTop(force || wantFull); topErr != nil {
@@ -645,12 +662,13 @@ type kinoState struct {
 }
 
 type kinoCache struct {
-	Movies   []movie              `json:"movies"`
-	Series   []series             `json:"series"`
-	Progress map[string]kinoState `json:"progress"`
-	Top      map[string][]string  `json:"top,omitempty"`
-	TopAt    time.Time            `json:"top_at,omitempty"`
-	VODAt    time.Time            `json:"vod_at,omitempty"`
+	Movies      []movie              `json:"movies"`
+	Series      []series             `json:"series"`
+	Progress    map[string]kinoState `json:"progress"`
+	Top         map[string][]string  `json:"top,omitempty"`
+	TopAt       time.Time            `json:"top_at,omitempty"`
+	VODAt       time.Time            `json:"vod_at,omitempty"`
+	ExternalIDs bool                 `json:"external_ids,omitempty"`
 }
 
 func newKinoVOD() *kinoVOD {
@@ -873,6 +891,7 @@ func (k *kinoClient) loadCache() {
 		}
 	}
 	k.mu.Lock()
+	k.externalIDs = cached.ExternalIDs
 	k.data.vod = v
 	if cached.Progress != nil {
 		k.progress = cached.Progress
@@ -912,18 +931,20 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 	k.data.vod = snap
 	k.progress = progCopy
 	vodAt := k.vodAt
+	externalIDs := k.externalIDs
 	k.mu.Unlock()
 
 	if k.cachePath == "" {
 		return
 	}
 	payload, err := json.Marshal(kinoCache{
-		Movies:   snap.movies,
-		Series:   snap.series,
-		Progress: progCopy,
-		Top:      snap.topIDs,
-		TopAt:    snap.topAt,
-		VODAt:    vodAt,
+		Movies:      snap.movies,
+		Series:      snap.series,
+		Progress:    progCopy,
+		Top:         snap.topIDs,
+		TopAt:       snap.topAt,
+		VODAt:       vodAt,
+		ExternalIDs: externalIDs,
 	})
 	if err != nil {
 		return
@@ -1141,6 +1162,8 @@ func (k *kinoClient) syncFresh(v *kinoVOD, progress map[string]kinoState, kind s
 		for _, item := range result.Items {
 			if k.addItem(v, kind, item, movies) {
 				added++
+			} else {
+				v.patchExternalIDs(item, movies)
 			}
 		}
 		totalAdded += added
@@ -1181,7 +1204,9 @@ func (k *kinoClient) backfillType(v *kinoVOD, progress map[string]kinoState, kin
 			return errors.New("видеотека: в ответе нет списка")
 		}
 		for _, item := range result.Items {
-			k.addItem(v, kind, item, movies)
+			if !k.addItem(v, kind, item, movies) {
+				v.patchExternalIDs(item, movies)
+			}
 		}
 		if doneKinoPage(result, page) {
 			progress[kind] = kinoState{NextPage: page + 1, Done: true}
@@ -1254,7 +1279,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		m := movie{
 			ID: id, Name: item.Title, CategoryID: catID, Genre: genreStr,
 			Plot: item.Plot, Icon: poster, Year: item.Year.String(), Rating: rating,
-			KinopoiskID: item.KinopoiskID.String(), IMDbID: normalizeIMDbID(item.IMDbID.String()),
+			KinopoiskID: tmdbExternalID(item.KinopoiskID.String()), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 			DurationSec: item.Duration.Total, FID: native,
 		}
 		if m.DurationSec == 0 {
@@ -1272,7 +1297,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		ID: id, Name: item.Title, CategoryID: catID,
 		Cover: poster, Plot: item.Plot, Year: item.Year.String(), Rating: rating,
 		Cast: item.Cast, Director: item.Director, Genre: genreStr,
-		KinopoiskID: item.KinopoiskID.String(), IMDbID: normalizeIMDbID(item.IMDbID.String()),
+		KinopoiskID: tmdbExternalID(item.KinopoiskID.String()), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 		Trailer: item.Trailer.URL, FID: native, DurationSec: item.Duration.Average,
 	}
 	v.series = append(v.series, s)

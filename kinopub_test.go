@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -578,5 +579,50 @@ func TestKinoCacheSchedulesCatalogRefresh(t *testing.T) {
 	k.loadCache()
 	if !k.lastFull.Equal(vodAt) || !k.nextFull.Equal(vodAt.Add(6*time.Hour)) || !k.nextVOD.Equal(vodAt.Add(3*time.Hour)) {
 		t.Fatalf("schedule full=%s next=%s fresh=%s", k.lastFull, k.nextFull, k.nextVOD)
+	}
+}
+
+func TestKinoChannelsRefreshWithCatalog(t *testing.T) {
+	var tvHits atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/tv":
+			tvHits.Add(1)
+			fmt.Fprint(w, `{"channels":[{"id":7,"title":"Матч","stream":"http://cdn.example/live.m3u8"}]}`)
+		case r.URL.Path == "/v1/items":
+			fmt.Fprint(w, `{"items":[],"pagination":{"total":0,"current":1,"perpage":20}}`)
+		case strings.HasPrefix(r.URL.Path, "/v1/items/"):
+			fmt.Fprint(w, `{"items":[],"pagination":{"total":0,"current":1,"perpage":20}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+	k := &kinoClient{
+		origin: api.URL, access: "kino-access", api: api.Client(), ctx: context.Background(),
+		catalogEvery: 6 * time.Hour, freshEvery: 3 * time.Hour,
+		data: kinoData{vod: &kinoVOD{movies: []movie{{ID: "m1", FID: "10", Name: "Фильм"}}}},
+		nextFull: time.Now().Add(time.Hour),
+		lastFull: time.Now().Add(-time.Hour),
+	}
+	k.refreshCatalog(false)
+	if k.lastErr != "" {
+		t.Fatal(k.lastErr)
+	}
+	if tvHits.Load() != 1 || len(k.snapshot().channels) != 1 {
+		t.Fatalf("first refresh tv=%d channels=%d", tvHits.Load(), len(k.snapshot().channels))
+	}
+	k.refreshCatalog(false)
+	if tvHits.Load() != 1 {
+		t.Fatalf("channels refreshed again before catalog: %d", tvHits.Load())
+	}
+	k.nextFull = time.Now().Add(-time.Minute)
+	k.refreshCatalog(false)
+	if tvHits.Load() != 2 {
+		t.Fatalf("catalog refresh did not reload channels: %d", tvHits.Load())
+	}
+	_, _, _, status := k.status()
+	if status["updatedAt"] == "" || status["nextAt"] == "" {
+		t.Fatalf("status times = %#v", status)
 	}
 }

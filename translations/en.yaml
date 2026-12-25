@@ -25,7 +25,7 @@ configuration:
     description: How often to reload the VPortal, Uspeh TV and KinoPub catalog.
   tmdb_api_key:
     name: TMDB key
-    description: Optional key for episode stills and plots.
+    description: Key for Lume catalog TMDB ids and age ratings. Results are stored and not requested again.
   imdb_api_key:
     name: IMDb / OMDb key
     description: Optional OMDb key for episode stills.

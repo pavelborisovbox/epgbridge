@@ -530,7 +530,12 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 	base := strings.TrimRight(firstNonEmpty(cfg.TMDBBaseURL, defaultTMDBAgeBaseURL), "/")
 
 	tmdbID := 0
-	if cand.IMDbID != "" {
+	if a.tmdbIDs != nil {
+		if id, ok := a.tmdbIDs.matchedID(cand.Key); ok {
+			tmdbID = id
+		}
+	}
+	if tmdbID == 0 && cand.IMDbID != "" {
 		u, headers := tmdbRequestAuth(base+"/find/"+url.PathEscape(cand.IMDbID)+"?external_source=imdb_id", key)
 		var findResp struct {
 			MovieResults []struct {
@@ -550,7 +555,7 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 		}
 	}
 
-	if tmdbID == 0 {
+	if tmdbID == 0 && (a.tmdbIDs == nil || !a.tmdbIDs.ageChecked(cand.Key)) {
 		path := "/search/movie"
 		if cand.IsSeries {
 			path = "/search/tv"
@@ -726,7 +731,8 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		// error and without a rating. Otherwise the title stays pending and is checked
 		// again later, instead of being cached as "unknown".
 		clean := true
-		if canTMDB {
+		tmdbDone := a.tmdbIDs != nil && a.tmdbIDs.ageChecked(cand.Key)
+		if canTMDB && !tmdbDone {
 			age, ok, err := a.lookupTMDBAge(ctx, cand)
 			switch {
 			case err == nil && ok:
@@ -746,7 +752,7 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 				clean = false
 				transientErrs++
 			}
-		} else if tmdbKey {
+		} else if tmdbKey && !tmdbDone {
 			clean = false
 		}
 

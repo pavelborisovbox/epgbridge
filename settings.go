@@ -478,6 +478,9 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	if publicChanged && a.lib != nil {
 		go a.rebuildOutputs(true)
 	}
+	if payload.TMDBAPIKey != "" || payload.ClearTMDB || payload.KinopoiskAPIKey != "" {
+		a.kickTMDBMatch()
+	}
 	if portalChanged && next.portalActive() && a.client != nil {
 		go func() {
 			if err := a.refreshCatalog(context.Background()); err != nil {

@@ -165,7 +165,8 @@ function busy(on, message) {
 }
 
 function jobActive(status = state.status || {}) {
-  return !!(status.epgUpdating || status.playlistUpdating || status.epgStage || status.playlistStage);
+  const tmdb = state.vod && state.vod.tmdb;
+  return !!(status.epgUpdating || status.playlistUpdating || status.epgStage || status.playlistStage || (tmdb && tmdb.running));
 }
 
 function processJobs() {
@@ -215,6 +216,17 @@ function processJobs() {
     jobs.push({
       title: "Проверяю возраст",
       detail: kids.currentTitle ? `Сейчас: ${kids.currentTitle}` : "Идёт проверка возрастных рейтингов.",
+      percent,
+    });
+  }
+  const tmdb = vod.tmdb || {};
+  if (tmdb.running) {
+    const total = tmdb.total || 0;
+    const done = tmdb.done || 0;
+    const percent = total > 0 ? Math.round((done * 100) / total) : -1;
+    jobs.push({
+      title: "Сопоставляю TMDB",
+      detail: tmdb.current ? `Сейчас: ${tmdb.current}` : "Ищу TMDB id и возрастное ограничение.",
       percent,
     });
   }
@@ -304,6 +316,7 @@ async function pollStatus() {
     if (data.stats) state.stats = data.stats;
     if (data.publicUrl) state.publicUrl = data.publicUrl;
     if (data.vod) state.vod = data.vod;
+    renderTMDBStatus(state.vod && state.vod.tmdb);
     try {
       state.kids = await api("/api/kids");
     } catch {
@@ -312,6 +325,7 @@ async function pollStatus() {
     renderStatus();
     renderJob();
     renderVOD();
+    renderSources();
     renderOutput();
     if (wasActive && !jobActive() && !state.localBusy && !state.dragging) {
       await load();
@@ -687,6 +701,7 @@ function renderSourceList(id, items, kind) {
       <strong class="block truncate">${escapeHtml(src.name)}</strong>
       <p class="truncate text-sm ${src.lastError ? "text-error" : "text-base-content/60"}">${escapeHtml(src.maskedUrl || "")}</p>
       <p class="text-sm ${src.lastError ? "text-error" : "text-base-content/60"}">${escapeHtml(src.lastError ? "Ошибка: " + src.lastError : (src.enabled ? "Обновлён: " + fmt(src.lastOk) : "Выключен"))}</p>
+      ${src.enabled ? `<p class="text-sm text-base-content/60">Следующее: ${escapeHtml(fmt(kind === "epg" ? (state.status || {}).epgNext : (state.status || {}).playlistNext))}</p>` : ""}
     `;
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
@@ -1232,6 +1247,20 @@ function renderVOD() {
   }
   if ($("uspehEnabled")?.checked && u && !u.error) $("uspehSwitchState").textContent = vodCountText(u);
   if ($("kinopubEnabled")?.checked && kp && !kp.error) $("kinopubSwitchState").textContent = vodCountText(kp);
+  renderSourceTimes("portalTimes", !!$("portalEnabled")?.checked, vod.updatedAt, vod.nextAt);
+  renderSourceTimes("uspehTimes", !!$("uspehEnabled")?.checked, u?.updatedAt, u?.nextAt);
+  renderSourceTimes("kinopubTimes", !!$("kinopubEnabled")?.checked, kp?.updatedAt, kp?.nextAt);
+}
+
+function renderSourceTimes(id, visible, updatedAt, nextAt) {
+  const node = $(id);
+  if (!node) return;
+  node.classList.toggle("hidden", !visible);
+  if (!visible) {
+    node.textContent = "";
+    return;
+  }
+  node.textContent = `Обновлён: ${fmt(updatedAt)} · Следующее: ${fmt(nextAt)}`;
 }
 
 function setSourceFieldsVisible(source, visible) {
@@ -1450,6 +1479,26 @@ function scheduleKidsStatusPoll(active) {
   if (active) {
     kidsStatusTimer = setTimeout(loadKidsStatus, 2000);
   }
+}
+
+function renderTMDBStatus(st) {
+  if (!$("tmdbMatchStatus")) return;
+  if (!st) {
+    $("tmdbMatchStatus").textContent = "Сопоставление TMDB ещё не запускалось.";
+    return;
+  }
+  const parts = [];
+  if (st.needKey) parts.push("Нужен ключ TMDB");
+  if (st.running) {
+    const total = st.total || 0;
+    const done = st.done || 0;
+    parts.push(total > 0 ? `проход ${done} / ${total}` : "идёт сопоставление");
+  }
+  parts.push(`найдено: ${st.matched || 0}`);
+  parts.push(`без id: ${st.missed || 0}`);
+  if (st.paused) parts.push("пауза по лимиту");
+  if (st.lastError && !st.needKey) parts.push(st.lastError);
+  $("tmdbMatchStatus").textContent = parts.join(" · ");
 }
 
 function renderKidsStatus(st) {

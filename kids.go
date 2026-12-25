@@ -346,7 +346,7 @@ func (a *app) kidsMovies(categoryID string) []map[string]any {
 		if categoryID != "" && categoryID != catID {
 			continue
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"num":                 num,
 			"name":                item.Name,
 			"stream_type":         "movie",
@@ -359,7 +359,9 @@ func (a *app) kidsMovies(categoryID string) []map[string]any {
 			"container_extension": "m3u8",
 			"custom_sid":          "",
 			"direct_source":       "",
-		})
+		}
+		attachTMDBFields(row, a.tmdbIDFor(false, item.ID))
+		out = append(out, row)
 		num++
 	}
 	return out
@@ -390,7 +392,7 @@ func (a *app) kidsSeries(categoryID string) []map[string]any {
 		if categoryID != "" && categoryID != catID {
 			continue
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"num":              num,
 			"name":             item.Name,
 			"series_id":        atoiDefault(item.ID),
@@ -407,7 +409,9 @@ func (a *app) kidsSeries(categoryID string) []map[string]any {
 			"youtube_trailer":  item.Trailer,
 			"episode_run_time": "",
 			"category_id":      catID,
-		})
+		}
+		attachTMDBFields(row, a.tmdbIDFor(true, item.ID))
+		out = append(out, row)
 		num++
 	}
 	return out

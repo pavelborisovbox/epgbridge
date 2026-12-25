@@ -194,7 +194,7 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 			continue
 		}
 		seen[item.ID] = true
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"num":                 num,
 			"name":                item.Name,
 			"stream_type":         "movie",
@@ -207,7 +207,9 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 			"container_extension": "m3u8",
 			"custom_sid":          "",
 			"direct_source":       "",
-		})
+		}
+		attachTMDBFields(row, a.tmdbIDFor(false, item.ID))
+		out = append(out, row)
 		num++
 	}
 	return out
@@ -241,7 +243,7 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 			continue
 		}
 		seen[item.ID] = true
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"num":              num,
 			"name":             item.Name,
 			"series_id":        atoiDefault(item.ID),
@@ -258,7 +260,9 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 			"youtube_trailer":  item.Trailer,
 			"episode_run_time": "",
 			"category_id":      item.CategoryID,
-		})
+		}
+		attachTMDBFields(row, a.tmdbIDFor(true, item.ID))
+		out = append(out, row)
 		num++
 	}
 	return out
@@ -285,21 +289,22 @@ func (a *app) xtreamVODInfo(id string) map[string]any {
 	if !ok {
 		return map[string]any{}
 	}
+	info := map[string]any{
+		"movie_image":     betterPosterURL(item.Icon),
+		"backdrop_path":   []string{},
+		"youtube_trailer": "",
+		"genre":           "",
+		"plot":            item.Plot,
+		"cast":            "",
+		"rating":          item.Rating,
+		"director":        "",
+		"releasedate":     item.Year,
+		"duration_secs":   item.DurationSec,
+		"duration":        item.Duration,
+	}
+	attachTMDBFields(info, a.tmdbIDFor(false, item.ID))
 	return map[string]any{
-		"info": map[string]any{
-			"movie_image":     betterPosterURL(item.Icon),
-			"tmdb_id":         "",
-			"backdrop_path":   []string{},
-			"youtube_trailer": "",
-			"genre":           "",
-			"plot":            item.Plot,
-			"cast":            "",
-			"rating":          item.Rating,
-			"director":        "",
-			"releasedate":     item.Year,
-			"duration_secs":   item.DurationSec,
-			"duration":        item.Duration,
-		},
+		"info": info,
 		"movie_data": map[string]any{
 			"stream_id":           atoiDefault(item.ID),
 			"name":                item.Name,
@@ -350,24 +355,26 @@ func (a *app) xtreamSeriesInfo(details seriesDetails) map[string]any {
 			"cover_big":     a.playerImageURL(betterPosterURL(details.Info.Cover)),
 		})
 	}
+	info := map[string]any{
+		"name":             details.Info.Name,
+		"cover":            a.playerImageURL(betterPosterURL(details.Info.Cover)),
+		"plot":             details.Info.Plot,
+		"cast":             details.Info.Cast,
+		"director":         details.Info.Director,
+		"genre":            details.Info.Genre,
+		"releaseDate":      details.Info.Year,
+		"last_modified":    details.Info.Added,
+		"rating":           details.Info.Rating,
+		"rating_5based":    0,
+		"backdrop_path":    seriesBackdrop(details.Info),
+		"youtube_trailer":  details.Info.Trailer,
+		"episode_run_time": "",
+		"category_id":      details.Info.CategoryID,
+	}
+	attachTMDBFields(info, a.tmdbIDFor(true, details.Info.ID))
 	return map[string]any{
-		"seasons": seasonList,
-		"info": map[string]any{
-			"name":             details.Info.Name,
-			"cover":            a.playerImageURL(betterPosterURL(details.Info.Cover)),
-			"plot":             details.Info.Plot,
-			"cast":             details.Info.Cast,
-			"director":         details.Info.Director,
-			"genre":            details.Info.Genre,
-			"releaseDate":      details.Info.Year,
-			"last_modified":    details.Info.Added,
-			"rating":           details.Info.Rating,
-			"rating_5based":    0,
-			"backdrop_path":    seriesBackdrop(details.Info),
-			"youtube_trailer":  details.Info.Trailer,
-			"episode_run_time": "",
-			"category_id":      details.Info.CategoryID,
-		},
+		"seasons":  seasonList,
+		"info":     info,
 		"episodes": episodes,
 	}
 }

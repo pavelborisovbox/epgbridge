@@ -25,7 +25,7 @@ configuration:
     description: Как часто перечитывать каталог VPortal, Успех ТВ и КиноПаб.
   tmdb_api_key:
     name: Ключ TMDB
-    description: Необязательный ключ для кадров и описаний серий.
+    description: Ключ для TMDB id каталога Lume и возрастных ограничений. Результат сохраняется и повторно не запрашивается.
   imdb_api_key:
     name: Ключ IMDb / OMDb
     description: Необязательный ключ OMDb для кадров серий.

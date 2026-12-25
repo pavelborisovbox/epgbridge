@@ -93,6 +93,7 @@ type app struct {
 	kino                *kinoClient
 	kinoAuth            *kinoAuthState
 	ageRatings          *ageRatingStore
+	tmdbIDs             *tmdbIDStore
 	client              *http.Client
 	logos               *logoCache
 
@@ -154,6 +155,7 @@ func main() {
 		},
 		logos:      newLogoCache(filepath.Join(cfg.DataDir, "logos")),
 		ageRatings: newAgeRatingStore(cfg.DataDir),
+		tmdbIDs:    newTMDBIDStore(cfg.DataDir),
 		lib:        newLibrary(),
 		sources:    &SourceStore{},
 	}
@@ -162,6 +164,7 @@ func main() {
 	}
 	a.loadState()
 	a.startVOD()
+	a.startTMDBMatcher()
 
 	if err := a.bootstrap(context.Background()); err != nil {
 		log.Printf("startup: %s", a.safeErr(err))
@@ -577,6 +580,9 @@ func (a *app) applyRefreshSchedule() {
 	if a.uspeh != nil {
 		a.uspeh.mu.Lock()
 		a.uspeh.catalogEvery = cfg.CatalogRefreshEvery
+		if !a.uspeh.lastVOD.IsZero() {
+			a.uspeh.nextVOD = a.uspeh.lastVOD.Add(cfg.CatalogRefreshEvery)
+		}
 		a.uspeh.mu.Unlock()
 	}
 	if a.kino != nil {

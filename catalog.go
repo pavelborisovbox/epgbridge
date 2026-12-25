@@ -264,6 +264,13 @@ func (a *app) loadCatalog() {
 	a.cat = &cat
 	a.vod.Ready = len(cat.Movies) > 0 || len(cat.Series) > 0
 	a.vod.UpdatedAt = cat.UpdatedAt
+	if !cat.UpdatedAt.IsZero() {
+		every := a.cfg.CatalogRefreshEvery
+		if every <= 0 {
+			every = 12 * time.Hour
+		}
+		a.vod.NextAt = cat.UpdatedAt.Add(every)
+	}
 	a.vod.Movies = len(cat.vodMovies())
 	a.vod.Series = len(cat.Grouped)
 	a.vod.Categories = len(cat.vodCategories()) + len(cat.SeriesCategories)

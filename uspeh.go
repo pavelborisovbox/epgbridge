@@ -38,6 +38,7 @@ type uspehClient struct {
 	updating bool
 	lastErr  string
 	nextVOD  time.Time
+	lastVOD  time.Time
 	links    uspehLinks
 }
 
@@ -184,6 +185,7 @@ func (u *uspehClient) status() (int, int, bool, map[string]any) {
 	return movies, shows, u.updating, map[string]any{
 		"channels": len(u.data.channels), "movies": movies, "series": shows,
 		"updating": u.updating, "error": u.lastErr,
+		"updatedAt": formatTime(u.lastVOD), "nextAt": formatTime(u.nextVOD),
 	}
 }
 
@@ -210,7 +212,8 @@ func (u *uspehClient) refresh(force bool) {
 			if err == nil {
 				u.mu.Lock()
 				u.data.vod = v
-				u.nextVOD = time.Now().Add(u.catalogEvery)
+				u.lastVOD = time.Now()
+				u.nextVOD = u.lastVOD.Add(u.catalogEvery)
 				u.mu.Unlock()
 			}
 		}
@@ -223,6 +226,7 @@ func (u *uspehClient) refresh(force bool) {
 		if errors.Is(err, errUspehAccess) {
 			u.data = uspehData{}
 			u.nextVOD = time.Time{}
+			u.lastVOD = time.Time{}
 			u.links.clear()
 		}
 	}

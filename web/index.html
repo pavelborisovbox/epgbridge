@@ -225,6 +225,7 @@
                 <input id="portalLink" type="password" autocomplete="off" placeholder="Вставьте ссылку VPortal" class="input w-full">
               </label>
               <p id="portalState" class="text-sm text-base-content/60">Портал ещё не задан.</p>
+              <p id="portalTimes" class="hidden text-sm text-base-content/60"></p>
             </div>
           </div>
 
@@ -243,6 +244,7 @@
                 <input id="uspehToken" type="password" autocomplete="off" maxlength="512" spellcheck="false" placeholder="Токен из личного кабинета" class="input w-full">
               </label>
               <p id="uspehState" role="status" class="text-sm text-base-content/60">Появится в Xtream после синхронизации.</p>
+              <p id="uspehTimes" class="hidden text-sm text-base-content/60"></p>
               <label id="clearUspehRow" class="hidden items-center gap-2 text-sm"><input id="clearUspeh" type="checkbox" class="checkbox"> Удалить токен при сохранении</label>
             </div>
           </div>
@@ -256,6 +258,7 @@
             <div id="kinopubFields" class="hidden gap-3 border-t border-base-300 p-4">
               <p id="kinopubAuth" role="status" class="text-sm text-base-content/60">КиноПаб ещё не подключён.</p>
               <p id="kinopubState" role="status" class="text-sm text-base-content/60">Появится в Xtream после синхронизации.</p>
+              <p id="kinopubTimes" class="hidden text-sm text-base-content/60"></p>
               <label class="grid gap-1 text-sm">Адрес API
                 <input id="kinopubUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="kinopubUrlHint" class="input w-full">
               </label>
@@ -305,33 +308,37 @@
             <label class="grid gap-1 text-sm">Детские группы ТВ
               <input id="kidsTvGroups" type="text" autocomplete="off" placeholder="пусто — все группы с «дет»" class="input w-full">
             </label>
-            <details class="rounded-box border border-base-300 bg-base-200/50 p-4">
-              <summary class="cursor-pointer text-sm font-medium">Ключи для проверки возраста</summary>
-              <div class="mt-3 grid gap-3">
-                <p class="text-sm text-base-content/60">Достаточно одного ключа. Порядок: TMDB, OMDb, Кинопоиск.</p>
-                <div class="flex flex-wrap gap-2">
-                  <button id="checkBtn" type="button" class="btn btn-ghost border border-base-300">Проверить ключи</button>
-                  <button id="kidsScanBtn" type="button" class="btn btn-primary">Проверить возраст</button>
-                </div>
-                <p id="kidsScanStatus" class="text-sm text-base-content/70">Загрузка статуса проверки…</p>
-                <label class="grid gap-1 text-sm">TMDB
-                  <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
-                </label>
-                <label id="clearTmdbRow" class="hidden items-center gap-2 text-sm"><input id="clearTmdb" type="checkbox" class="checkbox"> Удалить ключ TMDB</label>
-                <p id="tmdbCheck" class="hidden text-sm text-base-content/60"></p>
-                <label class="grid gap-1 text-sm">OMDb
-                  <input id="imdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
-                </label>
-                <label id="clearImdbRow" class="hidden items-center gap-2 text-sm"><input id="clearImdb" type="checkbox" class="checkbox"> Удалить ключ OMDb</label>
-                <p id="imdbCheck" class="hidden text-sm text-base-content/60"></p>
-                <label class="grid gap-1 text-sm">Кинопоиск
-                  <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
-                </label>
-                <label id="clearKinopoiskRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopoisk" type="checkbox" class="checkbox"> Удалить ключ Кинопоиска</label>
-                <p id="kinopoiskCheck" class="hidden text-sm text-base-content/60"></p>
-              </div>
-            </details>
           </div>
+        </section>
+
+        <section id="settingsKeys" class="scroll-mt-24 rounded-box border border-base-300 bg-base-100 p-4">
+          <details>
+            <summary class="cursor-pointer text-sm font-medium">Ключи TMDB, OMDb и Кинопоиска</summary>
+            <div class="mt-3 grid gap-3">
+              <p class="text-sm text-base-content/60">Ключ TMDB нужен для id каталога Lume и возрастных ограничений. Найденный id и возраст сохраняются, повторно TMDB не запрашивается. Для возраста достаточно одного ключа. Порядок: TMDB, OMDb, Кинопоиск.</p>
+              <p id="tmdbMatchStatus" class="text-sm text-base-content/70">Сопоставление TMDB ещё не запускалось.</p>
+              <div class="flex flex-wrap gap-2">
+                <button id="checkBtn" type="button" class="btn btn-ghost border border-base-300">Проверить ключи</button>
+                <button id="kidsScanBtn" type="button" class="btn btn-primary">Проверить возраст</button>
+              </div>
+              <p id="kidsScanStatus" class="text-sm text-base-content/70">Загрузка статуса проверки…</p>
+              <label class="grid gap-1 text-sm">TMDB
+                <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+              </label>
+              <label id="clearTmdbRow" class="hidden items-center gap-2 text-sm"><input id="clearTmdb" type="checkbox" class="checkbox"> Удалить ключ TMDB</label>
+              <p id="tmdbCheck" class="hidden text-sm text-base-content/60"></p>
+              <label class="grid gap-1 text-sm">OMDb
+                <input id="imdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+              </label>
+              <label id="clearImdbRow" class="hidden items-center gap-2 text-sm"><input id="clearImdb" type="checkbox" class="checkbox"> Удалить ключ OMDb</label>
+              <p id="imdbCheck" class="hidden text-sm text-base-content/60"></p>
+              <label class="grid gap-1 text-sm">Кинопоиск
+                <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+              </label>
+              <label id="clearKinopoiskRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopoisk" type="checkbox" class="checkbox"> Удалить ключ Кинопоиска</label>
+              <p id="kinopoiskCheck" class="hidden text-sm text-base-content/60"></p>
+            </div>
+          </details>
         </section>
 
         <section id="settingsConnection" class="scroll-mt-24 rounded-box border border-base-300 bg-base-100 p-4">
@@ -462,7 +469,7 @@
           <div class="mb-3 flex justify-end">
             <button id="refreshSave" type="button" class="btn btn-primary hidden">Сохранить</button>
           </div>
-          <p class="mb-3 text-sm text-base-content/60">Каналы КиноПаб обновляются каждые 10 минут. Каталог VPortal, Успех ТВ и КиноПаб перечитывается по интервалу каталога. Новинки КиноПаб догружаются по своему интервалу, если включено автообновление.</p>
+          <p class="mb-3 text-sm text-base-content/60">Каталог VPortal, Успех ТВ и КиноПаб, вместе с каналами КиноПаб, перечитывается по интервалу каталога. Новинки КиноПаб догружаются по своему интервалу, если включено автообновление.</p>
           <div class="grid grid-cols-4 items-end gap-2 sm:gap-3">
             <label class="grid gap-1 text-sm">Плейлисты
               <select id="playlistRefreshHours" class="select w-full" aria-label="Плейлисты, часы"></select>
