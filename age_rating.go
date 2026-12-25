@@ -20,6 +20,8 @@ import (
 const (
 	ageStatusOK      = "ok"
 	ageStatusUnknown = "unknown"
+
+	defaultTMDBAgeBaseURL = "https://api.themoviedb.org/3"
 )
 
 var (
@@ -59,6 +61,7 @@ type ageRatingStore struct {
 	entries      map[string]ageRatingEntry
 	running      bool
 	currentTitle string
+	tmdbPaused   time.Time
 	kpPaused     time.Time
 	omdbPaused   time.Time
 	nextRunAt    time.Time
@@ -452,6 +455,146 @@ func (a *app) startKidsAgeScan() bool {
 	return true
 }
 
+func tmdbRequestAuth(rawURL, key string) (string, map[string]string) {
+	key = strings.TrimSpace(key)
+	// TMDB v4 Read Access Tokens are JWTs (long, contain dots); v3 keys are 32-char hex.
+	if strings.Contains(key, ".") || len(key) > 64 {
+		return rawURL, map[string]string{"Authorization": "Bearer " + key}
+	}
+	sep := "?"
+	if strings.Contains(rawURL, "?") {
+		sep = "&"
+	}
+	return rawURL + sep + "api_key=" + url.QueryEscape(key), nil
+}
+
+func parseTMDBCertification(raw string) (int, bool) {
+	if age, ok := parseKinopoiskAgeLimit(raw); ok {
+		return age, true
+	}
+	return parseMPAAAge(raw)
+}
+
+func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, bool, error) {
+	cfg := a.currentConfig()
+	key := strings.TrimSpace(cfg.TMDBAPIKey)
+	if key == "" {
+		return 0, false, nil
+	}
+	base := strings.TrimRight(firstNonEmpty(cfg.TMDBBaseURL, defaultTMDBAgeBaseURL), "/")
+
+	tmdbID := 0
+	if cand.IMDbID != "" {
+		u, headers := tmdbRequestAuth(base+"/find/"+url.PathEscape(cand.IMDbID)+"?external_source=imdb_id", key)
+		var findResp struct {
+			MovieResults []struct {
+				ID int `json:"id"`
+			} `json:"movie_results"`
+			TVResults []struct {
+				ID int `json:"id"`
+			} `json:"tv_results"`
+		}
+		if err := a.ageHTTPGet(ctx, u, headers, &findResp); err != nil {
+			return 0, false, err
+		}
+		if cand.IsSeries && len(findResp.TVResults) > 0 {
+			tmdbID = findResp.TVResults[0].ID
+		} else if !cand.IsSeries && len(findResp.MovieResults) > 0 {
+			tmdbID = findResp.MovieResults[0].ID
+		}
+	}
+
+	if tmdbID == 0 {
+		q := url.Values{}
+		q.Set("query", cand.Name)
+		q.Set("language", "ru-RU")
+		path := "/search/movie"
+		if cand.IsSeries {
+			path = "/search/tv"
+			if cand.Year != "" {
+				q.Set("first_air_date_year", cand.Year)
+			}
+		} else if cand.Year != "" {
+			q.Set("year", cand.Year)
+		}
+		u, headers := tmdbRequestAuth(base+path+"?"+q.Encode(), key)
+		var searchResp struct {
+			Results []struct {
+				ID int `json:"id"`
+			} `json:"results"`
+		}
+		if err := a.ageHTTPGet(ctx, u, headers, &searchResp); err != nil {
+			return 0, false, err
+		}
+		if len(searchResp.Results) > 0 {
+			tmdbID = searchResp.Results[0].ID
+		}
+	}
+	if tmdbID == 0 {
+		return 0, false, nil
+	}
+
+	if cand.IsSeries {
+		u, headers := tmdbRequestAuth(fmt.Sprintf("%s/tv/%d/content_ratings", base, tmdbID), key)
+		var resp struct {
+			Results []struct {
+				ISO    string `json:"iso_3166_1"`
+				Rating string `json:"rating"`
+			} `json:"results"`
+		}
+		if err := a.ageHTTPGet(ctx, u, headers, &resp); err != nil {
+			return 0, false, err
+		}
+		for _, want := range []string{"RU", "US"} {
+			for _, r := range resp.Results {
+				if strings.EqualFold(r.ISO, want) {
+					if age, ok := parseTMDBCertification(r.Rating); ok {
+						return age, true, nil
+					}
+				}
+			}
+		}
+		for _, r := range resp.Results {
+			if age, ok := parseTMDBCertification(r.Rating); ok {
+				return age, true, nil
+			}
+		}
+		return 0, false, nil
+	}
+
+	u, headers := tmdbRequestAuth(fmt.Sprintf("%s/movie/%d/release_dates", base, tmdbID), key)
+	var resp struct {
+		Results []struct {
+			ISO          string `json:"iso_3166_1"`
+			ReleaseDates []struct {
+				Certification string `json:"certification"`
+			} `json:"release_dates"`
+		} `json:"results"`
+	}
+	if err := a.ageHTTPGet(ctx, u, headers, &resp); err != nil {
+		return 0, false, err
+	}
+	for _, want := range []string{"RU", "US"} {
+		for _, r := range resp.Results {
+			if strings.EqualFold(r.ISO, want) {
+				for _, rd := range r.ReleaseDates {
+					if age, ok := parseTMDBCertification(rd.Certification); ok {
+						return age, true, nil
+					}
+				}
+			}
+		}
+	}
+	for _, r := range resp.Results {
+		for _, rd := range r.ReleaseDates {
+			if age, ok := parseTMDBCertification(rd.Certification); ok {
+				return age, true, nil
+			}
+		}
+	}
+	return 0, false, nil
+}
+
 func (a *app) runKidsAgeScan(ctx context.Context) {
 	defer func() {
 		a.ageRatings.flush()
@@ -462,7 +605,7 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 	}()
 
 	cands := a.kidsCandidates()
-	kpRejected, omdbRejected := false, false
+	tmdbRejected, kpRejected, omdbRejected := false, false, false
 	transientErrs := 0
 	for _, cand := range cands {
 		if ctx.Err() != nil {
@@ -473,28 +616,37 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		}
 		now := time.Now()
 		cfg := a.currentConfig()
+		tmdbKey := strings.TrimSpace(cfg.TMDBAPIKey) != ""
 		kpKey := strings.TrimSpace(cfg.KinopoiskAPIKey) != ""
 		omdbKey := strings.TrimSpace(cfg.IMDbAPIKey) != ""
 		a.ageRatings.mu.RLock()
+		tmdbUntil := a.ageRatings.tmdbPaused
 		kpUntil := a.ageRatings.kpPaused
 		omdbUntil := a.ageRatings.omdbPaused
+		canTMDB := tmdbKey && !tmdbRejected && !now.Before(tmdbUntil)
 		canKP := kpKey && !kpRejected && !now.Before(kpUntil)
 		canOMDb := omdbKey && !omdbRejected && !now.Before(omdbUntil)
 		a.ageRatings.mu.RUnlock()
-		if !canKP && !canOMDb {
-			msg := "достигнут дневной лимит API, проверка продолжится позже"
+		if !canTMDB && !canKP && !canOMDb {
+			msg := "достигнут лимит API, проверка продолжится позже"
 			switch {
-			case !kpKey && !omdbKey:
-				msg = "добавьте ключ Кинопоиска или OMDb в настройках"
-			case kpRejected || omdbRejected:
+			case !tmdbKey && !kpKey && !omdbKey:
+				msg = "добавьте ключ TMDB, Кинопоиска или OMDb в настройках"
+			case tmdbRejected || kpRejected || omdbRejected:
 				msg = "ключ API отклонён, проверьте его в настройках"
 			default:
 				var nextAt time.Time
-				if kpKey && now.Before(kpUntil) {
-					nextAt = kpUntil
-				}
-				if omdbKey && now.Before(omdbUntil) && (nextAt.IsZero() || omdbUntil.Before(nextAt)) {
-					nextAt = omdbUntil
+				for _, pair := range []struct {
+					has   bool
+					until time.Time
+				}{
+					{tmdbKey, tmdbUntil},
+					{kpKey, kpUntil},
+					{omdbKey, omdbUntil},
+				} {
+					if pair.has && now.Before(pair.until) && (nextAt.IsZero() || pair.until.Before(nextAt)) {
+						nextAt = pair.until
+					}
 				}
 				if !nextAt.IsZero() {
 					a.scheduleKidsResume(nextAt)
@@ -512,6 +664,30 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		// error and without a rating. Otherwise the title stays pending and is checked
 		// again later, instead of being cached as "unknown".
 		clean := true
+		if canTMDB {
+			age, ok, err := a.lookupTMDBAge(ctx, cand)
+			switch {
+			case err == nil && ok:
+				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "tmdb", Status: ageStatusOK, CheckedAt: time.Now()})
+				transientErrs = 0
+				continue
+			case errors.Is(err, errAgeRateLimit):
+				a.ageRatings.mu.Lock()
+				a.ageRatings.tmdbPaused = time.Now().Add(time.Minute)
+				a.ageRatings.mu.Unlock()
+				clean = false
+			case errors.Is(err, errAgeAuth):
+				tmdbRejected = true
+				clean = false
+				a.ageRatings.setError("TMDB отклонил ключ API, проверьте его в настройках")
+			case err != nil:
+				clean = false
+				transientErrs++
+			}
+		} else if tmdbKey {
+			clean = false
+		}
+
 		if canKP {
 			age, ok, err := a.lookupKinopoiskAge(ctx, cand)
 			switch {

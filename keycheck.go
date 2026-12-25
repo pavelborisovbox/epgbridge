@@ -30,9 +30,24 @@ func (a *app) handleSettingsCheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	writeJSON(w, http.StatusOK, map[string]any{
+		"tmdb":      a.checkTMDBKey(ctx, firstNonEmpty(payload.TMDBAPIKey, cfg.TMDBAPIKey)),
 		"imdb":      a.checkOMDbKey(ctx, firstNonEmpty(payload.IMDbAPIKey, cfg.IMDbAPIKey)),
 		"kinopoisk": a.checkKinopoiskKey(ctx, firstNonEmpty(payload.KinopoiskAPIKey, cfg.KinopoiskAPIKey)),
 	})
+}
+
+func (a *app) checkTMDBKey(ctx context.Context, key string) map[string]any {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return keyCheckResult(false, "ключ не задан")
+	}
+	base := strings.TrimRight(firstNonEmpty(a.currentConfig().TMDBBaseURL, defaultTMDBAgeBaseURL), "/")
+	u, headers := tmdbRequestAuth(base+"/configuration", key)
+	var payload map[string]any
+	if err := a.ageHTTPGet(ctx, u, headers, &payload); err != nil {
+		return keyCheckResult(false, "ключ TMDB не принят")
+	}
+	return keyCheckResult(true, "ключ TMDB работает")
 }
 
 func (a *app) checkOMDbKey(ctx context.Context, key string) map[string]any {

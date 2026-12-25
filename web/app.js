@@ -1000,6 +1000,7 @@ function applySettingsView(data) {
   $("kinopubRefresh").disabled = !data.kinopubSet || !data.kinopubEnabled;
   $("kinopubAutoFresh").checked = !!data.kinopubAutoFresh;
   $("kinopubAuth").textContent = data.kinopubSet ? "КиноПаб подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "КиноПаб ещё не подключён.";
+  $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
   $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
   $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
 }
@@ -1105,8 +1106,10 @@ $("settingsForm").addEventListener("submit", async (event) => {
         kinopubClientSecret: $("kinopubClientSecret").value.trim(),
         kinopubAutoFresh: $("kinopubAutoFresh").checked,
         clearKinopub: $("clearKinopub").checked,
+        tmdbApiKey: $("tmdbApiKey").value.trim(),
         imdbApiKey: $("imdbApiKey").value.trim(),
         kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+        clearTmdb: $("clearTmdb").checked,
         clearImdb: $("clearImdb").checked,
         clearKinopoisk: $("clearKinopoisk").checked,
       }),
@@ -1120,8 +1123,10 @@ $("settingsForm").addEventListener("submit", async (event) => {
     $("kinopubClientId").value = "";
     $("kinopubClientSecret").value = "";
     $("clearKinopub").checked = false;
+    $("tmdbApiKey").value = "";
     $("imdbApiKey").value = "";
     $("kinopoiskApiKey").value = "";
+    $("clearTmdb").checked = false;
     $("clearImdb").checked = false;
     $("clearKinopoisk").checked = false;
     applySettingsView(data);
@@ -1139,11 +1144,12 @@ $("checkBtn").addEventListener("click", async () => {
     const data = await api("/api/settings/check", {
       method: "POST",
       body: JSON.stringify({
+        tmdbApiKey: $("tmdbApiKey").value.trim(),
         imdbApiKey: $("imdbApiKey").value.trim(),
         kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
       }),
     });
-    [["imdb", "imdbCheck"], ["kinopoisk", "kinopoiskCheck"]].forEach(([key, id]) => {
+    [["tmdb", "tmdbCheck"], ["imdb", "imdbCheck"], ["kinopoisk", "kinopoiskCheck"]].forEach(([key, id]) => {
       const result = data[key] || {};
       $(id).textContent = result.message || "не удалось проверить ключ";
       $(id).className = result.ok ? "text-sm text-emerald-300" : "text-sm text-rose-300";

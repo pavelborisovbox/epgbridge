@@ -149,3 +149,62 @@ func TestAgeCacheDropsLegacyUnknownOnce(t *testing.T) {
 		t.Fatalf("verified entry lost on restart")
 	}
 }
+
+func TestAgeScanTMDBMovieAndSeries(t *testing.T) {
+	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer eyJ.v4.token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/find/tt0099785":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"movie_results": []map[string]any{{"id": 771}},
+			})
+		case "/movie/771/release_dates":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"iso_3166_1": "US", "release_dates": []map[string]any{{"certification": "PG"}}},
+					{"iso_3166_1": "RU", "release_dates": []map[string]any{{"certification": "0+"}}},
+				},
+			})
+		case "/search/tv":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{{"id": 999}},
+			})
+		case "/tv/999/content_ratings":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"iso_3166_1": "US", "rating": "TV-PG"},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tmdbSrv.Close()
+
+	a := testApp()
+	a.cfg.TMDBAPIKey = "eyJ.v4.token"
+	a.cfg.TMDBBaseURL = tmdbSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{
+		data: kinoData{
+			vod: &kinoVOD{
+				movies: []movie{{ID: "1", Name: "Один дома", Year: "1990", Genre: "Комедия, Семейный", IMDbID: "tt0099785"}},
+				series: []series{{ID: "2", Name: "Смешарики", Year: "2004", Genre: "Мультфильм"}},
+			},
+		},
+	}
+
+	a.runKidsAgeScan(context.Background())
+
+	m, ok := a.ageRatings.get("movie:1")
+	if !ok || m.Status != ageStatusOK || m.Source != "tmdb" || m.Age != 0 {
+		t.Fatalf("movie:1 = %+v ok=%v, want tmdb age 0", m, ok)
+	}
+	s, ok := a.ageRatings.get("series:2")
+	if !ok || s.Status != ageStatusOK || s.Source != "tmdb" || s.Age != 6 {
+		t.Fatalf("series:2 = %+v ok=%v, want tmdb age 6", s, ok)
+	}
+}
