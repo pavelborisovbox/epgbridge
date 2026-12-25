@@ -1,0 +1,27 @@
+{
+  "name": "iptv",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "css": "tailwindcss -i tailwind.css -o web/app.css --minify",
+    "css:watch": "tailwindcss -i tailwind.css -o web/app.css --watch"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavelborisovbox/epgbridge.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/pavelborisovbox/epgbridge/issues"
+  },
+  "homepage": "https://github.com/pavelborisovbox/epgbridge#readme",
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "daisyui": "^5.8.3",
+    "tailwindcss": "^4.3.5"
+  },
+  "private": true
+}

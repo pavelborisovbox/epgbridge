@@ -1,372 +1,470 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="epg">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>epgbridge</title>
+  <link rel="icon" href="static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="static/app.css">
   <link rel="stylesheet" href="static/catalog-switch.css">
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 antialiased">
-  <div class="grid min-h-screen lg:grid-cols-[15rem_minmax(0,1fr)]">
-    <aside class="flex flex-col gap-6 border-b border-slate-800 bg-slate-950 px-4 py-5 lg:border-b-0 lg:border-r">
-      <div class="flex items-center gap-3">
-        <span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-400 text-sm font-bold text-teal-950">EB</span>
-        <div>
+<body class="min-h-screen bg-base-200 text-base-content antialiased">
+  <header class="sticky top-0 z-30 border-b border-base-300/70 bg-base-100/80 backdrop-blur-md">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 lg:px-6">
+      <a href="./" class="flex items-center gap-3">
+        <img src="static/logo.svg" alt="" class="h-9 w-9 shrink-0 object-contain">
+        <span class="leading-tight">
           <strong class="block text-sm">epgbridge</strong>
-          <small class="text-xs text-slate-400">гид и видеотека для Lume</small>
+          <small class="text-xs text-base-content/60">гид и видеотека для Lume</small>
+        </span>
+      </a>
+      <div class="order-2 ml-auto flex items-center gap-1 lg:order-3 lg:ml-0" id="headerTools">
+        <button type="button" id="rebuildOutput" class="btn btn-soft btn-warning btn-sm hidden h-9 gap-1.5 px-2.5" aria-label="Запустить пересборку" title="Плейлист и гид для Lume ещё не пересобраны">
+          <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1"></path><path d="M13.2 3.2v3.2H10"></path></svg>
+          Пересобрать
+        </button>
+        <div class="dropdown dropdown-end dropdown-hover hidden" id="processMenu">
+          <button type="button" tabindex="0" class="btn btn-ghost btn-sm h-9 gap-1.5 px-2" id="processButton" aria-label="Процессы">
+            <span class="radial-progress text-base-content/30" id="processRing" style="--value:0; --size:1.35rem; --thickness:2.5px;" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span>
+            <span class="hidden min-w-8 text-right text-xs tabular-nums text-base-content/80" id="processPercent"></span>
+          </button>
+          <div tabindex="0" class="dropdown-content z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-box border border-base-300 bg-base-100 p-3 shadow-xl">
+            <strong class="text-sm">Процессы</strong>
+            <div class="mt-2 grid gap-3" id="processList">
+              <p class="text-sm text-base-content/60">Загрузка…</p>
+            </div>
+          </div>
         </div>
       </div>
-      <nav class="grid gap-1">
-        <a href="./" data-view="channels" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Каналы</a>
-        <a href="sources" data-view="sources" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Источники</a>
-        <a href="library" data-view="library" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Видеотека</a>
-        <a href="output" data-view="output" class="rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Выход для Lume</a>
+      <nav class="order-3 -mx-1 flex w-full gap-1 overflow-x-auto px-1 pb-1 lg:order-2 lg:ml-auto lg:w-auto lg:justify-end lg:overflow-visible lg:px-0 lg:pb-0" aria-label="Разделы">
+        <a href="./" data-view="channels" class="btn btn-ghost btn-sm shrink-0">Каналы</a>
+        <a href="sources" data-view="sources" class="btn btn-ghost btn-sm shrink-0">Источники</a>
+        <a href="library" data-view="library" class="btn btn-ghost btn-sm shrink-0">Видеотека</a>
+        <a href="output" data-view="output" class="btn btn-ghost btn-sm shrink-0">Выход для Lume</a>
       </nav>
-      <div class="mt-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs leading-6 text-slate-400" id="sideStats">Загрузка…</div>
-    </aside>
+    </div>
+  </header>
 
-    <div class="min-w-0">
-      <div id="jobBanner" class="mx-4 mt-4 hidden rounded-2xl border border-teal-400/40 bg-slate-900 p-4 lg:mx-6">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <strong id="jobTitle" class="block text-sm text-teal-300">Обрабатываю гид</strong>
-            <p id="jobDetail" class="mt-1 text-sm text-slate-400">Большой XMLTV может обрабатываться несколько минут. Страницу можно не закрывать.</p>
+  <main class="mx-auto max-w-7xl">
+    <div id="pageHead" class="flex flex-col gap-4 px-4 py-6 lg:flex-row lg:items-end lg:justify-between lg:px-6">
+      <div>
+        <h1 id="pageTitle" class="text-2xl font-semibold tracking-tight lg:text-3xl">Каналы</h1>
+        <p class="mt-1 text-sm text-base-content/60" id="pageLead">Соберите плейлист, сопоставьте программу и отдайте его Lume.</p>
+      </div>
+    </div>
+
+    <section id="viewChannels" class="px-4 pb-28 pt-4 lg:px-6">
+      <div class="mb-4 flex items-center gap-2">
+        <button type="button" id="groupPicker" class="btn btn-ghost max-w-[42%] shrink justify-between border border-base-300 lg:hidden">
+          <span id="groupPickerLabel" class="truncate">Группа</span>
+        </button>
+        <input id="search" type="search" placeholder="Поиск" class="input min-w-0 flex-1" aria-label="Поиск по каналам, группам, tvg-id">
+        <details class="dropdown dropdown-end shrink-0" id="channelMenu">
+          <summary class="btn btn-ghost btn-square border border-base-300" aria-label="Действия с каналами" data-tip="Действия с каналами">
+            <svg viewBox="0 0 16 16" class="h-4 w-4 fill-current" aria-hidden="true"><circle cx="3" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="13" cy="8" r="1.3"></circle></svg>
+          </summary>
+          <div class="dropdown-content z-20 mt-2 grid w-64 gap-1 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
+            <button id="matchMissing" type="button" class="btn btn-ghost justify-start">Сопоставить без EPG</button>
+            <button id="matchAuto" type="button" class="btn btn-ghost justify-start">Пересопоставить авто</button>
+            <button id="autoNumber" type="button" class="btn btn-ghost justify-start">Автонумерация</button>
+            <label class="flex items-center gap-2 px-3 py-2 text-sm"><input id="overwriteNumbers" type="checkbox" class="checkbox"> перезаписать ручные номера</label>
           </div>
-          <span id="jobPercent" class="shrink-0 text-sm text-slate-300"></span>
-        </div>
-        <progress id="jobProgress" class="mt-3 h-2 w-full accent-teal-400" max="100"></progress>
+        </details>
       </div>
 
-      <div id="rebuildBanner" class="mx-4 mt-4 hidden rounded-2xl border border-amber-400/40 bg-slate-900 p-4 lg:mx-6">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <strong class="block text-sm text-amber-300">Есть ручные правки</strong>
-            <p class="mt-1 text-sm text-slate-400">Плейлист и гид для Lume ещё не пересобраны. Можно править дальше и нажать кнопку, когда будете готовы.</p>
+      <div id="editor" class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <aside id="groupPane" class="hidden overflow-x-hidden overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 lg:block lg:max-h-[calc(100vh-10rem)]">
+          <div class="mb-3 flex items-center justify-between gap-2 px-1">
+            <strong>Группы</strong>
+            <button id="addGroup" class="btn btn-ghost">Создать</button>
           </div>
-          <button id="rebuildOutput" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Пересобрать</button>
-        </div>
+          <ul id="groupList" class="grid min-w-0 gap-1"></ul>
+        </aside>
+        <section class="flex min-h-[24rem] flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 lg:max-h-[calc(100vh-10rem)]">
+          <div class="flex items-center gap-3 border-b border-base-300/80 px-4 py-3">
+            <input id="selectVisible" type="checkbox" class="checkbox" aria-label="Выбрать показанные каналы">
+            <div class="min-w-0">
+              <h2 id="groupTitle" class="truncate font-semibold">Каналы</h2>
+              <p class="text-sm text-base-content/60" id="groupMeta"></p>
+            </div>
+          </div>
+          <div id="emptyChannels" class="hidden grid justify-items-center gap-3 px-3 py-10 text-center">
+            <h3 class="text-lg font-medium">Пока нет каналов</h3>
+            <p class="text-sm text-base-content/60">Добавьте плейлист и гид на странице источников.</p>
+            <a class="btn btn-primary" href="sources" data-view="sources">Открыть источники</a>
+          </div>
+          <div id="channelList" class="min-h-0 flex-1 overflow-auto"></div>
+        </section>
+        <aside class="hidden overflow-auto border-base-300 bg-base-100 p-5 max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-full max-xl:max-w-md max-xl:border-l max-xl:shadow-2xl xl:max-h-[calc(100vh-10rem)] xl:rounded-box xl:border" id="inspector">
+          <div class="mb-4 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <strong id="editTitle" class="block truncate">Канал</strong>
+              <p class="text-sm text-base-content/60">Правка канала</p>
+            </div>
+            <button id="closeInspector" class="btn btn-ghost btn-square" aria-label="Закрыть" data-tip="Закрыть">✕</button>
+          </div>
+          <div class="grid gap-3">
+            <label class="grid gap-1 text-sm">Имя <input id="editName" class="input w-full"></label>
+            <div class="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+              <label class="grid gap-1 text-sm">Группа <select id="editGroup" class="select w-full"></select></label>
+              <label class="grid gap-1 text-sm">Номер <input id="editNumber" type="number" min="0" class="input w-full"></label>
+            </div>
+            <label class="grid gap-1 text-sm">Свой логотип <input id="editLogo" placeholder="пусто — взять из EPG" class="input w-full"></label>
+            <label class="flex items-center gap-2 text-sm"><input id="editHidden" type="checkbox" class="checkbox"> Скрыть канал</label>
+            <div class="grid gap-2 border-t border-base-300 pt-3">
+              <div class="text-sm">EPG: <strong id="editEPG">нет</strong></div>
+              <input id="epgSearch" placeholder="Найти канал в гиде" class="input w-full">
+              <ul id="epgResults" class="grid max-h-48 gap-1 overflow-auto"></ul>
+              <button type="button" id="clearEPG" class="btn btn-ghost justify-start px-0">Сбросить привязку</button>
+            </div>
+            <button id="saveChannel" class="btn btn-primary">Сохранить</button>
+          </div>
+        </aside>
       </div>
 
-      <header class="flex flex-col gap-4 px-4 py-5 lg:flex-row lg:items-start lg:justify-between lg:px-6">
-        <div>
-          <h1 id="pageTitle" class="text-2xl font-semibold tracking-tight lg:text-3xl">Каналы</h1>
-          <p class="mt-1 text-sm text-slate-400" id="pageLead">Соберите плейлист, сопоставьте программу и отдайте его Lume.</p>
-        </div>
-        <div class="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap lg:w-auto lg:justify-end" id="channelActions">
-          <input id="search" type="search" placeholder="Поиск по каналам, группам, tvg-id" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400 sm:w-72">
-          <button id="matchMissing" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сопоставить без EPG</button>
-          <button id="matchAuto" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Пересопоставить авто</button>
-        </div>
-      </header>
-
-      <section id="viewChannels" class="px-4 pb-8 lg:px-6">
-        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-3" id="bulkbar">
-          <span id="selectedCount" class="mr-1 text-sm text-slate-400">Ничего не выбрано</span>
-          <button id="selectGroup" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Вся группа</button>
-          <button id="selectSearch" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Найденные</button>
-          <button id="clearSelect" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Снять</button>
-          <select id="bulkGroup" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></select>
-          <button id="bulkMove" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Перенести</button>
-          <button id="bulkHide" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Скрыть</button>
-          <button id="bulkShow" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Показать</button>
-          <button id="bulkMatch" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Матчинг</button>
-          <details class="relative">
-            <summary class="cursor-pointer list-none rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white">Ещё</summary>
-            <div class="absolute right-0 z-10 mt-2 grid min-w-60 gap-2 rounded-2xl border border-slate-700 bg-slate-900 p-3 shadow-2xl">
-              <button id="bulkResetEPG" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить EPG</button>
-              <button id="bulkResetName" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить имя</button>
-              <button id="bulkResetLogo" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить логотип</button>
-              <button id="bulkResetNumber" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить номер</button>
-              <button id="autoNumber" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Автонумерация</button>
-              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="overwriteNumbers" type="checkbox" class="rounded border-slate-600 bg-slate-950"> перезаписать ручные номера</label>
+      <div id="bulkbar" class="fixed inset-x-3 bottom-3 z-30 hidden rounded-box border border-base-300 bg-base-100/95 p-3 shadow-xl backdrop-blur sm:inset-x-auto sm:left-1/2 sm:w-[min(52rem,calc(100%-1.5rem))] sm:-translate-x-1/2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="selectedCount" class="px-1 text-sm">Выбрано 0</span>
+          <button id="selectGroup" class="btn btn-ghost">Группа</button>
+          <button id="selectSearch" class="btn btn-ghost">Найденные</button>
+          <button id="clearSelect" class="btn btn-ghost">Снять</button>
+          <select id="bulkGroup" class="select max-w-44"></select>
+          <button id="bulkMove" class="btn btn-primary">Перенести</button>
+          <button id="bulkHide" class="btn btn-ghost">Скрыть</button>
+          <button id="bulkShow" class="btn btn-ghost">Показать</button>
+          <button id="bulkMatch" class="btn btn-ghost">EPG</button>
+          <details class="dropdown dropdown-top dropdown-end">
+            <summary class="btn btn-ghost">Ещё</summary>
+            <div class="dropdown-content z-40 mb-2 grid min-w-48 gap-1 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl">
+              <button id="bulkResetEPG" class="btn btn-ghost justify-start">Сбросить EPG</button>
+              <button id="bulkResetName" class="btn btn-ghost justify-start">Сбросить имя</button>
+              <button id="bulkResetLogo" class="btn btn-ghost justify-start">Сбросить логотип</button>
+              <button id="bulkResetNumber" class="btn btn-ghost justify-start">Сбросить номер</button>
             </div>
           </details>
         </div>
+      </div>
+      <button type="button" id="inspectorBackdrop" class="fixed inset-0 z-30 hidden bg-black/50 xl:hidden" aria-label="Закрыть редактор"></button>
+      <button type="button" id="groupBackdrop" class="fixed inset-0 z-30 hidden bg-black/40 lg:hidden" aria-label="Закрыть группы"></button>
+    </section>
 
-        <div id="editor" class="grid gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
-          <aside class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]">
-            <div class="mb-3 flex items-center justify-between gap-2">
-              <strong>Группы</strong>
-              <button id="addGroup" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">Создать</button>
+    <section id="viewSources" class="hidden px-4 pb-10 pt-4 lg:px-6 lg:pt-6">
+      <div class="mb-4">
+        <h1 class="text-2xl font-semibold tracking-tight">Источники</h1>
+        <p id="sourcesSummary" class="mt-1 text-sm text-base-content/60">Загрузка…</p>
+      </div>
+      <div class="grid gap-4 xl:grid-cols-2">
+        <section class="rounded-box border border-base-300 bg-base-100 p-4">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h2 class="font-semibold">Плейлисты</h2>
+            <div class="flex gap-2">
+              <button id="refreshPlaylists" type="button" class="btn btn-ghost btn-square border border-base-300" aria-label="Обновить плейлисты" data-tip="Обновить плейлисты">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1"></path><path d="M13.2 3.2v3.2H10"></path></svg>
+              </button>
+              <button id="playlistAddBtn" type="button" class="btn btn-primary btn-square" aria-label="Добавить плейлист" data-tip="Добавить плейлист">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"></path></svg>
+              </button>
             </div>
-            <ul id="groupList" class="grid gap-1"></ul>
-          </aside>
-          <section class="max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]">
-            <div class="mb-3">
-              <h2 id="groupTitle" class="text-lg font-semibold">Каналы</h2>
-              <p class="text-sm text-slate-400" id="groupMeta"></p>
+          </div>
+          <form id="playlistForm" class="mb-3 hidden gap-2">
+            <input name="name" placeholder="Название" required class="input w-full">
+            <input name="url" placeholder="URL плейлиста" required class="input w-full">
+            <div class="flex gap-2">
+              <button type="submit" class="btn btn-primary">Сохранить</button>
+              <button id="playlistAddCancel" type="button" class="btn btn-ghost">Отмена</button>
             </div>
-            <div id="emptyChannels" class="hidden grid justify-items-center gap-3 px-3 py-10 text-center">
-              <h3 class="text-lg font-medium">Пока нет каналов</h3>
-              <p class="text-sm text-slate-400">Добавьте плейлист и гид на странице источников.</p>
-              <a class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="sources" data-view="sources">Открыть источники</a>
+          </form>
+          <div id="playlistList" class="grid"></div>
+        </section>
+        <section class="rounded-box border border-base-300 bg-base-100 p-4">
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h2 class="font-semibold">Телегид</h2>
+            <div class="flex gap-2">
+              <button id="refreshEPG" type="button" class="btn btn-ghost btn-square border border-base-300" aria-label="Обновить гид" data-tip="Обновить гид">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1"></path><path d="M13.2 3.2v3.2H10"></path></svg>
+              </button>
+              <button id="epgAddBtn" type="button" class="btn btn-primary btn-square" aria-label="Добавить гид" data-tip="Добавить гид">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"></path></svg>
+              </button>
             </div>
-            <div id="channelList" class="grid gap-2"></div>
-          </section>
-          <aside class="hidden max-h-[70vh] overflow-auto rounded-2xl border border-slate-800 bg-slate-900 p-3 xl:max-h-[calc(100vh-13rem)]" id="inspector">
-            <div class="mb-3 flex items-center justify-between gap-2">
-              <strong id="editTitle">Канал</strong>
-              <button id="closeInspector" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">Закрыть</button>
+          </div>
+          <form id="epgForm" class="mb-3 hidden gap-2">
+            <input name="name" placeholder="Название" required class="input w-full">
+            <input name="url" placeholder="URL XMLTV" required class="input w-full">
+            <div class="flex gap-2">
+              <button type="submit" class="btn btn-primary">Сохранить</button>
+              <button id="epgAddCancel" type="button" class="btn btn-ghost">Отмена</button>
             </div>
-            <div class="grid gap-3">
-              <label class="grid gap-1 text-sm text-slate-300">Имя <input id="editName" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></label>
-              <label class="grid gap-1 text-sm text-slate-300">Группа <select id="editGroup" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></select></label>
-              <label class="grid gap-1 text-sm text-slate-300">Номер <input id="editNumber" type="number" min="0" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400"></label>
-              <label class="grid gap-1 text-sm text-slate-300">Свой логотип <input id="editLogo" placeholder="пусто — взять из EPG" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400"></label>
-              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="editHidden" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Скрыть канал</label>
-              <div class="grid gap-2 border-t border-slate-800 pt-3">
-                <div class="text-sm text-slate-300">EPG: <strong id="editEPG" class="text-slate-100">нет</strong></div>
-                <input id="epgSearch" placeholder="Найти канал в гиде" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-                <ul id="epgResults" class="grid gap-1"></ul>
-                <button type="button" id="clearEPG" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Сбросить привязку</button>
-              </div>
-              <button id="saveChannel" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сохранить</button>
-            </div>
-          </aside>
+          </form>
+          <div id="epgList" class="grid"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="viewLibrary" class="hidden px-4 pb-10 pt-4 lg:px-6 lg:pt-6">
+      <form id="settingsForm" class="grid gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h1 class="text-2xl font-semibold tracking-tight">Видеотека</h1>
+            <p id="vodSummary" class="mt-1 text-sm text-base-content/60">Загрузка…</p>
+          </div>
+          <button id="refreshVOD" type="button" class="btn btn-ghost border border-base-300">Обновить</button>
         </div>
-      </section>
 
-      <section id="viewSources" class="hidden px-4 pb-8 lg:px-6">
-        <div class="grid gap-4 xl:grid-cols-2">
-          <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <div class="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <h2 class="text-lg font-semibold">Плейлисты</h2>
-                <p class="mt-1 text-sm text-slate-400">Можно добавить несколько M3U. Правки каналов сохраняются отдельно.</p>
-              </div>
-              <button id="refreshPlaylists" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить все</button>
-            </div>
-            <form id="playlistForm" class="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
-              <input name="name" placeholder="Название, например Домашний" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              <input name="url" placeholder="URL плейлиста" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Добавить плейлист</button>
-            </form>
-            <div id="playlistList" class="grid gap-2"></div>
-          </article>
-          <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-            <div class="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <h2 class="text-lg font-semibold">Телегид</h2>
-                <p class="mt-1 text-sm text-slate-400">XMLTV или gzip. Можно подключить несколько гидов.</p>
-              </div>
-              <button id="refreshEPG" class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-700 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить все</button>
-            </div>
-            <form id="epgForm" class="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
-              <input name="name" placeholder="Название, например epg.one" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              <input name="url" placeholder="URL XMLTV" required class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Добавить гид</button>
-            </form>
-            <div id="epgList" class="grid gap-2"></div>
-          </article>
-        </div>
-      </section>
+        <section id="settingsCatalogs" class="grid scroll-mt-24 gap-3">
+          <h2 id="catalogSources" class="text-sm font-medium text-base-content/60">Источники</h2>
 
-      <section id="viewLibrary" class="hidden px-4 pb-8 lg:px-6">
-        <div class="mb-4 grid gap-3 sm:grid-cols-3" id="vodCards"></div>
-        <form id="settingsForm" class="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <div>
-            <h2 id="catalogSources" class="text-lg font-semibold">Источники в Lume, порталы и ключи</h2>
-            <p class="mt-1 text-sm text-slate-400">Включите источник, чтобы показать и настроить его. Переключатели действуют сразу, настройки и кэш сохраняются. Оставьте поле пустым, чтобы сохранить текущие данные доступа.</p>
-          </div>
-          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
-            <h3 class="text-sm font-medium text-slate-200">Адрес и доступ для Lume</h3>
-            <label class="grid gap-1 text-sm text-slate-300">Публичный адрес сервера
-              <input id="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://10.0.1.100:8080" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-            </label>
-            <p class="text-sm text-slate-400">Этот адрес попадёт в плейлист, гид и логотипы. Для Android лучше указать IP, если приставка не открывает локальное имя.</p>
-            <label class="grid gap-1 text-sm text-slate-300">Логин Xtream
-              <input id="xtreamUsername" type="text" autocomplete="off" spellcheck="false" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-            </label>
-            <label class="grid gap-1 text-sm text-slate-300">Пароль Xtream
-              <input id="xtreamPassword" type="password" autocomplete="off" placeholder="пароль сохранён, введите новый чтобы заменить" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-            </label>
-          </div>
-          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
-            <label class="catalog-switch">
-              <span>Детский плейлист (Xtream)</span>
-              <span id="kidsSwitchState" aria-hidden="true">Выключен</span>
-              <input id="kidsEnabled" type="checkbox" role="switch">
-            </label>
-            <div id="kidsFields" class="grid gap-2">
-              <div class="grid gap-2 sm:grid-cols-3">
-                <label class="grid gap-1 text-sm text-slate-300">Логин для детской
-                  <input id="kidsUsername" type="text" autocomplete="off" spellcheck="false" placeholder="kids" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-                </label>
-                <label class="grid gap-1 text-sm text-slate-300">Пароль (пусто = как основной)
-                  <input id="kidsPassword" type="password" autocomplete="off" placeholder="совпадает с Xtream" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-                </label>
-                <label class="grid gap-1 text-sm text-slate-300">Макс. возраст
-                  <select id="kidsMaxAge" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-teal-400">
-                    <option value="0">0+</option>
-                    <option value="6">6+</option>
-                    <option value="12">12+</option>
-                    <option value="16">16+</option>
-                  </select>
-                </label>
-              </div>
-              <label class="grid gap-1 text-sm text-slate-300">Детские группы ТВ (через запятую; пусто — все с «дет» в названии)
-                <input id="kidsTvGroups" type="text" autocomplete="off" placeholder="Детям, детские" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              </label>
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span id="kidsScanStatus" class="text-sm text-slate-400">Загрузка статуса проверки…</span>
-                <button id="kidsScanBtn" type="button" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm text-slate-100 hover:border-teal-400">Проверить возраст</button>
-              </div>
-            </div>
-          </div>
-          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+          <div class="source-block overflow-hidden rounded-box border border-base-300 bg-base-100">
             <label class="catalog-switch">
               <span>VPortal</span>
               <span id="portalSwitchState" aria-hidden="true">Загрузка…</span>
               <input id="portalEnabled" type="checkbox" role="switch">
             </label>
-            <div id="portalFields" class="hidden gap-2">
-              <label class="grid gap-1 text-sm text-slate-300">Ссылка VPortal
-                <input id="portalLink" type="password" autocomplete="off" placeholder="Вставьте ссылку VPortal" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            <div id="portalFields" class="hidden gap-3 border-t border-base-300 p-4">
+              <label class="grid gap-1 text-sm">Ссылка
+                <input id="portalLink" type="password" autocomplete="off" placeholder="Вставьте ссылку VPortal" class="input w-full">
               </label>
-              <p id="portalState" class="text-sm text-slate-400">Портал ещё не задан.</p>
+              <p id="portalState" class="text-sm text-base-content/60">Портал ещё не задан.</p>
             </div>
           </div>
-          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+
+          <div class="source-block overflow-hidden rounded-box border border-base-300 bg-base-100">
             <label class="catalog-switch">
               <span>Успех ТВ</span>
               <span id="uspehSwitchState" aria-hidden="true">Загрузка…</span>
               <input id="uspehEnabled" type="checkbox" role="switch">
             </label>
-            <div id="uspehFields" class="hidden gap-2">
-              <label class="grid gap-1 text-sm text-slate-300">Адрес портала Успех ТВ (MAG)
-                <input id="uspehUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="uspehUrlHint" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            <div id="uspehFields" class="hidden gap-3 border-t border-base-300 p-4">
+              <label class="grid gap-1 text-sm">Адрес портала
+                <input id="uspehUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="uspehUrlHint" class="input w-full">
               </label>
-              <p id="uspehUrlHint" class="text-sm text-slate-400">Укажите HTTPS-адрес без пути. При смене адреса введите токен заново.</p>
-              <label class="grid gap-1 text-sm text-slate-300">Токен Успех ТВ (MAG)
-                <input id="uspehToken" type="password" autocomplete="off" maxlength="512" spellcheck="false" placeholder="Токен из личного кабинета" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+              <p id="uspehUrlHint" class="text-sm text-base-content/60">HTTPS без пути. При смене адреса введите токен заново.</p>
+              <label class="grid gap-1 text-sm">Токен
+                <input id="uspehToken" type="password" autocomplete="off" maxlength="512" spellcheck="false" placeholder="Токен из личного кабинета" class="input w-full">
               </label>
-              <p id="uspehState" role="status" class="text-sm text-slate-400">Фильмы и сериалы появятся в Xtream после синхронизации.</p>
-              <label id="clearUspehRow" class="hidden items-center gap-2 text-sm text-slate-300"><input id="clearUspeh" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить токен Успех ТВ при сохранении</label>
+              <p id="uspehState" role="status" class="text-sm text-base-content/60">Появится в Xtream после синхронизации.</p>
+              <label id="clearUspehRow" class="hidden items-center gap-2 text-sm"><input id="clearUspeh" type="checkbox" class="checkbox"> Удалить токен при сохранении</label>
             </div>
           </div>
-          <div class="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3.5">
+
+          <div class="source-block overflow-hidden rounded-box border border-base-300 bg-base-100">
             <label class="catalog-switch">
               <span>КиноПаб</span>
               <span id="kinopubSwitchState" aria-hidden="true">Загрузка…</span>
               <input id="kinopubEnabled" type="checkbox" role="switch">
             </label>
-            <div id="kinopubFields" class="hidden gap-2">
-              <label class="grid gap-1 text-sm text-slate-300">Адрес API КиноПаб
-                <input id="kinopubUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="kinopubUrlHint" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+            <div id="kinopubFields" class="hidden gap-3 border-t border-base-300 p-4">
+              <p id="kinopubAuth" role="status" class="text-sm text-base-content/60">КиноПаб ещё не подключён.</p>
+              <p id="kinopubState" role="status" class="text-sm text-base-content/60">Появится в Xtream после синхронизации.</p>
+              <label class="grid gap-1 text-sm">Адрес API
+                <input id="kinopubUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="kinopubUrlHint" class="input w-full">
               </label>
-              <p id="kinopubUrlHint" class="text-sm text-slate-400">Укажите HTTPS-адрес API без пути. При смене адреса нужно заново подтвердить устройство.</p>
-              <label class="grid gap-1 text-sm text-slate-300">Client ID КиноПаб
-                <input id="kinopubClientId" type="text" autocomplete="off" spellcheck="false" placeholder="client_id своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              </label>
-              <label class="grid gap-1 text-sm text-slate-300">Client secret КиноПаб
-                <input id="kinopubClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="client_secret своего API-клиента" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-              </label>
-              <p class="text-sm text-slate-400">Ключи API-клиента выдаёт поддержка сервиса. После сохранения адреса и ключей нажмите «Получить код» и подтвердите устройство по ссылке из ответа сервера.</p>
-              <div class="flex flex-col gap-2 sm:flex-row">
-                <button id="kinopubConnect" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Получить код</button>
-                <button id="kinopubRefresh" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Запустить обновление</button>
+              <p id="kinopubUrlHint" class="text-sm text-base-content/60">HTTPS без пути. При смене адреса подтвердите устройство заново.</p>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="grid gap-1 text-sm">Client ID
+                  <input id="kinopubClientId" type="text" autocomplete="off" spellcheck="false" placeholder="client_id" class="input w-full">
+                </label>
+                <label class="grid gap-1 text-sm">Client secret
+                  <input id="kinopubClientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="client_secret" class="input w-full">
+                </label>
               </div>
-              <label class="flex items-center gap-2 text-sm text-slate-300"><input id="kinopubAutoFresh" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Включить автообновление новинок</label>
-              <p id="kinopubAuth" role="status" class="text-sm text-slate-400">КиноПаб ещё не подключён.</p>
-              <p id="kinopubState" role="status" class="text-sm text-slate-400">Фильмы и сериалы появятся в Xtream после синхронизации.</p>
-              <label id="clearKinopubRow" class="hidden items-center gap-2 text-sm text-slate-300"><input id="clearKinopub" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключи и токены КиноПаб при сохранении</label>
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <button id="kinopubConnect" type="button" class="btn btn-ghost border border-base-300">Получить код</button>
+                <button id="kinopubRefresh" type="button" class="btn btn-ghost border border-base-300">Обновить КиноПаб</button>
+              </div>
+              <label class="flex items-center gap-2 text-sm"><input id="kinopubAutoFresh" type="checkbox" class="checkbox"> Автообновление новинок</label>
+              <label id="clearKinopubRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopub" type="checkbox" class="checkbox"> Удалить ключи при сохранении</label>
             </div>
           </div>
-          <label class="grid gap-1 text-sm text-slate-300">Ключ TMDB (рекомендуется для детского режима)
-            <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
+        </section>
+
+        <section id="settingsKids" class="source-block scroll-mt-24 overflow-hidden rounded-box border border-base-300 bg-base-100">
+          <label class="catalog-switch">
+            <span>Детский режим</span>
+            <span id="kidsSwitchState" aria-hidden="true">Выключен</span>
+            <input id="kidsEnabled" type="checkbox" role="switch">
           </label>
-          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearTmdb" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ TMDB</label>
-          <p class="text-sm text-slate-400">Подходит и API Key (v3), и Read Access Token (v4) с themoviedb.org. Используется для проверки возраста в детском плейлисте.</p>
-          <p id="tmdbCheck" class="text-sm text-slate-400">Проверка TMDB ещё не запускалась.</p>
-          <label class="grid gap-1 text-sm text-slate-300">Ключ IMDb / OMDb
-            <input id="imdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-          </label>
-          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearImdb" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ IMDb</label>
-          <p class="text-sm text-slate-400">IMDb не выдаёт свой открытый ключ, поэтому используется ключ OMDb.</p>
-          <p id="imdbCheck" class="text-sm text-slate-400">Проверка IMDb ещё не запускалась.</p>
-          <label class="grid gap-1 text-sm text-slate-300">Ключ Кинопоиска
-            <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-          </label>
-          <label class="flex items-center gap-2 text-sm text-slate-300"><input id="clearKinopoisk" type="checkbox" class="rounded border-slate-600 bg-slate-950"> Удалить ключ Кинопоиска</label>
-          <p id="kinopoiskCheck" class="text-sm text-slate-400">Проверка Кинопоиска ещё не запускалась.</p>
-          <p id="settingsError" class="hidden text-sm text-rose-300"></p>
-          <p id="settingsOk" class="hidden text-sm text-emerald-300">Настройки сохранены.</p>
-          <div class="flex flex-col gap-2 sm:flex-row">
-            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Сохранить</button>
-            <button id="checkBtn" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Проверить ключи</button>
-            <button id="refreshVOD" type="button" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Обновить каталог</button>
+          <div id="kidsFields" class="hidden gap-3 border-t border-base-300 p-4">
+            <p class="text-sm text-base-content/60">Отдельный вход Xtream: только детские каналы и фильмы подходящего возраста.</p>
+            <div class="grid gap-3 sm:grid-cols-3">
+              <label class="grid gap-1 text-sm">Логин
+                <input id="kidsUsername" type="text" autocomplete="off" spellcheck="false" placeholder="kids" class="input w-full">
+              </label>
+              <label class="grid gap-1 text-sm">Пароль
+                <input id="kidsPassword" type="password" autocomplete="off" placeholder="как основной" class="input w-full">
+              </label>
+              <label class="grid gap-1 text-sm">Возраст
+                <select id="kidsMaxAge" class="select w-full">
+                  <option value="0">0+</option>
+                  <option value="6">6+</option>
+                  <option value="12">12+</option>
+                  <option value="16">16+</option>
+                </select>
+              </label>
+            </div>
+            <label class="grid gap-1 text-sm">Детские группы ТВ
+              <input id="kidsTvGroups" type="text" autocomplete="off" placeholder="пусто — все группы с «дет»" class="input w-full">
+            </label>
+            <details class="rounded-box border border-base-300 bg-base-200/50 p-4">
+              <summary class="cursor-pointer text-sm font-medium">Ключи для проверки возраста</summary>
+              <div class="mt-3 grid gap-3">
+                <p class="text-sm text-base-content/60">Достаточно одного ключа. Порядок: TMDB, OMDb, Кинопоиск.</p>
+                <div class="flex flex-wrap gap-2">
+                  <button id="checkBtn" type="button" class="btn btn-ghost border border-base-300">Проверить ключи</button>
+                  <button id="kidsScanBtn" type="button" class="btn btn-primary">Проверить возраст</button>
+                </div>
+                <p id="kidsScanStatus" class="text-sm text-base-content/70">Загрузка статуса проверки…</p>
+                <label class="grid gap-1 text-sm">TMDB
+                  <input id="tmdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+                </label>
+                <label id="clearTmdbRow" class="hidden items-center gap-2 text-sm"><input id="clearTmdb" type="checkbox" class="checkbox"> Удалить ключ TMDB</label>
+                <p id="tmdbCheck" class="hidden text-sm text-base-content/60"></p>
+                <label class="grid gap-1 text-sm">OMDb
+                  <input id="imdbApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+                </label>
+                <label id="clearImdbRow" class="hidden items-center gap-2 text-sm"><input id="clearImdb" type="checkbox" class="checkbox"> Удалить ключ OMDb</label>
+                <p id="imdbCheck" class="hidden text-sm text-base-content/60"></p>
+                <label class="grid gap-1 text-sm">Кинопоиск
+                  <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
+                </label>
+                <label id="clearKinopoiskRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopoisk" type="checkbox" class="checkbox"> Удалить ключ Кинопоиска</label>
+                <p id="kinopoiskCheck" class="hidden text-sm text-base-content/60"></p>
+              </div>
+            </details>
           </div>
-        </form>
+        </section>
+
+        <section id="settingsConnection" class="scroll-mt-24 rounded-box border border-base-300 bg-base-100 p-4">
+          <h2 class="text-sm font-medium text-base-content/60">Для Lume</h2>
+          <p class="mt-1 text-sm text-base-content/60">Эти данные вводятся в Xtream. Для Android лучше указать IP.</p>
+          <div class="mt-3 grid gap-3">
+            <label class="grid gap-1 text-sm">Адрес сервера
+              <input id="publicUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://10.0.1.100:8080" class="input w-full">
+            </label>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="grid gap-1 text-sm">Логин Xtream
+                <input id="xtreamUsername" type="text" autocomplete="off" spellcheck="false" class="input w-full">
+              </label>
+              <label class="grid gap-1 text-sm">Пароль Xtream
+                <input id="xtreamPassword" type="password" autocomplete="off" placeholder="пароль сохранён" class="input w-full">
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <div id="settingsSaveBar" class="sticky bottom-3 z-20 hidden flex-col gap-2 rounded-box border border-base-300 bg-base-100/90 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center">
+          <p id="settingsError" class="hidden flex-1 text-sm text-error"></p>
+          <p id="settingsOk" class="hidden flex-1 text-sm text-success">Настройки сохранены.</p>
+          <button id="settingsSave" type="submit" class="btn btn-primary sm:ml-auto">Сохранить</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="viewOutput" class="hidden px-4 pb-10 pt-4 lg:px-6 lg:pt-6">
+      <div class="mb-4">
+        <h1 class="text-2xl font-semibold tracking-tight">Выход для Lume</h1>
+        <p id="outputSummary" class="mt-1 text-sm text-base-content/60">Загрузка…</p>
+      </div>
+      <p class="mb-3 hidden text-sm text-warning" id="publicUrlHint">Укажите адрес сервера в видеотеке, иначе Lume не найдёт гид и логотипы.</p>
+
+      <section class="mb-3 rounded-box border border-base-300 bg-base-100 p-4">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <h2 class="font-semibold">Плейлист и гид</h2>
+          <a class="btn btn-ghost border border-base-300" href="playlist.m3u" download="playlist.m3u">Скачать M3U</a>
+        </div>
+        <div class="grid gap-3">
+          <label class="grid gap-1 text-sm">M3U
+            <span class="flex gap-2">
+              <input id="m3uUrl" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="m3uUrl" class="btn btn-primary btn-square shrink-0" aria-label="Копировать M3U" data-tip="Копировать M3U">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+          <label class="grid gap-1 text-sm">EPG
+            <span class="flex gap-2">
+              <input id="epgUrl" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="epgUrl" class="btn btn-primary btn-square shrink-0" aria-label="Копировать EPG" data-tip="Копировать EPG">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+        </div>
       </section>
 
-      <section id="viewOutput" class="hidden px-4 pb-8 lg:px-6">
-        <div class="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6" id="cards"></div>
-        <article class="mb-4 rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <h2 class="text-lg font-semibold">Ссылки для Lume</h2>
-          <p class="mt-1 text-sm text-slate-400">Потоки остаются прямыми ссылками провайдера. Lume возьмёт гид из заголовка плейлиста. Эти ссылки должны быть доступны в локальной сети, а не через Ingress Home Assistant.</p>
-          <p class="mt-2 hidden text-sm text-amber-300" id="publicUrlHint">Укажите публичный адрес сервера в настройках, иначе Lume не найдёт гид и логотипы.</p>
-          <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input id="m3uUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
-            <button data-copy="m3uUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать M3U</button>
-          </div>
-          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input id="epgUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
-            <button data-copy="epgUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать EPG</button>
-          </div>
-          <div class="mt-4 grid gap-2">
-            <p class="text-sm text-slate-400">Для Xtream в Lume укажите этот сервер, логин и пароль. Так будут доступны фильмы и сериалы. ТВ-каналы подключаются отдельно через M3U.</p>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input id="xtreamUrl" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
-              <button data-copy="xtreamUrl" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Скопировать сервер</button>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input id="xtreamUser" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
-              <button data-copy="xtreamUser" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Скопировать логин</button>
-            </div>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input id="xtreamPass" readonly class="flex-1 overflow-auto rounded-xl bg-slate-950 px-3 py-2 text-sm text-slate-200 outline-none">
-              <button data-copy="xtreamPass" class="inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800">Скопировать пароль</button>
-            </div>
-          </div>
-          <a class="mt-3 inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300" href="playlist.m3u" download="playlist.m3u">Скачать playlist.m3u</a>
-        </article>
-        <article class="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-          <h2 class="text-lg font-semibold">Резервная копия</h2>
-          <p class="mt-1 text-sm text-slate-400">Сохраняется library.json. Кэш логотипов скачается снова после восстановления.</p>
-          <a class="mt-3 inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800" href="api/backup">Скачать library.json</a>
-          <form id="restoreForm" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input id="restoreFile" type="file" accept="application/json,.json" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-slate-100">
-            <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Загрузить library.json</button>
+      <section class="mb-3 rounded-box border border-base-300 bg-base-100 p-4">
+        <h2 class="mb-1 font-semibold">Xtream</h2>
+        <p class="mb-3 text-sm text-base-content/60">Для фильмов и сериалов. Каналы подключаются через M3U.</p>
+        <div class="grid gap-3">
+          <label class="grid gap-1 text-sm">Сервер
+            <span class="flex gap-2">
+              <input id="xtreamUrl" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="xtreamUrl" class="btn btn-primary btn-square shrink-0" aria-label="Копировать сервер" data-tip="Копировать сервер">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+          <label class="grid gap-1 text-sm">Логин
+            <span class="flex gap-2">
+              <input id="xtreamUser" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="xtreamUser" class="btn btn-ghost btn-square shrink-0 border border-base-300" aria-label="Копировать логин" data-tip="Копировать логин">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+          <label class="grid gap-1 text-sm">Пароль
+            <span class="flex gap-2">
+              <input id="xtreamPass" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="xtreamPass" class="btn btn-ghost btn-square shrink-0 border border-base-300" aria-label="Копировать пароль" data-tip="Копировать пароль">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <details class="rounded-box border border-base-300 bg-base-100 p-4">
+        <summary class="cursor-pointer font-semibold">Резервная копия</summary>
+        <div class="mt-3 grid gap-3">
+          <a class="btn btn-ghost w-fit border border-base-300" href="api/backup">Скачать library.json</a>
+          <form id="restoreForm" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input id="restoreFile" type="file" accept="application/json,.json" class="file-input w-full">
+            <button type="submit" class="btn btn-primary">Загрузить</button>
           </form>
-          <p class="mt-2 text-sm text-slate-400" id="restoreStatus"></p>
-          <div class="mt-4 border-t border-slate-800 pt-4">
-            <h3 class="text-base font-semibold">База КиноПаб (kinopub.json)</h3>
-            <p class="mt-1 text-sm text-slate-400">Экспорт и импорт кэша фильмов, сериалов и прогресса докачки.</p>
-            <a class="mt-3 inline-flex items-center justify-center rounded-xl border border-slate-700 px-3.5 py-2 text-sm text-slate-100 hover:bg-slate-800" href="api/kinopub/backup" download="kinopub.json">Скачать kinopub.json</a>
-            <form id="kinopubImportForm" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input id="kinopubImportFile" type="file" accept="application/json,.json" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-slate-100">
-              <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Загрузить kinopub.json</button>
+          <p class="text-sm text-base-content/60" id="restoreStatus"></p>
+          <div class="grid gap-3 border-t border-base-300 pt-3">
+            <h3 class="text-sm font-medium">Кэш КиноПаб</h3>
+            <a class="btn btn-ghost w-fit border border-base-300" href="api/kinopub/backup" download="kinopub.json">Скачать kinopub.json</a>
+            <form id="kinopubImportForm" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input id="kinopubImportFile" type="file" accept="application/json,.json" class="file-input w-full">
+              <button type="submit" class="btn btn-primary">Загрузить</button>
             </form>
-            <p class="mt-2 text-sm text-slate-400" id="kinopubImportStatus"></p>
+            <p class="text-sm text-base-content/60" id="kinopubImportStatus"></p>
           </div>
-        </article>
-      </section>
-    </div>
-  </div>
+        </div>
+      </details>
+    </section>
+  </main>
 
-  <dialog id="matchDialog" class="w-[min(36rem,calc(100vw-1.5rem))] rounded-2xl border border-slate-700 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-slate-950/70">
-    <form method="dialog" class="grid gap-3 p-5">
-      <h3 class="text-lg font-semibold">Результат сопоставления</h3>
-      <p id="matchSummary" class="text-sm text-slate-300"></p>
-      <input id="unmatchedSearch" placeholder="Поиск среди каналов без пары" class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-      <ul id="unmatchedList" class="max-h-64 overflow-auto"></ul>
-      <button value="close" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Закрыть</button>
-    </form>
+  <dialog id="matchDialog" class="modal">
+    <div class="modal-box border border-base-300 bg-base-100">
+      <form method="dialog" class="grid gap-3">
+        <h3 class="text-lg font-semibold">Результат сопоставления</h3>
+        <p id="matchSummary" class="text-sm text-base-content/80"></p>
+        <input id="unmatchedSearch" placeholder="Поиск среди каналов без пары" class="input w-full">
+        <ul id="unmatchedList" class="max-h-64 overflow-auto"></ul>
+        <div class="modal-action">
+          <button value="close" class="btn btn-primary">Закрыть</button>
+        </div>
+      </form>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button value="close" aria-label="Закрыть"></button></form>
   </dialog>
 
-  <div id="toast" class="fixed bottom-4 right-4 hidden rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm shadow-2xl"></div>
-  <div id="busy" class="fixed bottom-4 left-1/2 hidden -translate-x-1/2 rounded-xl border border-teal-400/40 bg-slate-900 px-4 py-3 text-sm shadow-2xl">Обрабатываю гид…</div>
+  <div class="toast toast-end z-50">
+    <div id="toast" class="alert hidden border-base-300 bg-base-100 shadow-xl"></div>
+  </div>
+  <div id="iconTip" class="pointer-events-none fixed z-50 hidden max-w-56 rounded-md bg-neutral px-2 py-1 text-xs text-neutral-content shadow-lg" role="tooltip"></div>
   <script src="static/app.js"></script>
 </body>
 </html>

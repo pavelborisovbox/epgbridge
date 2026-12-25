@@ -1,18 +1,21 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="epg">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Вход — epgbridge</title>
+  <link rel="icon" href="static/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="static/app.css">
 </head>
-<body class="grid min-h-screen place-items-center bg-slate-950 px-4 text-slate-100 antialiased">
-  <form class="grid w-full max-w-sm gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-7 shadow-2xl" method="post" action="login">
-    <span class="grid h-10 w-10 place-items-center rounded-xl bg-teal-400 text-sm font-bold text-teal-950">EB</span>
-    <h1 class="text-2xl font-semibold">epgbridge</h1>
-    <p class="text-sm text-slate-400">Введите пароль редактора.</p>
-    <input type="password" name="password" placeholder="Пароль" autofocus class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-teal-400">
-    <button type="submit" class="inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300">Войти</button>
+<body class="grid min-h-screen place-items-center bg-base-200 px-4 text-base-content antialiased">
+  <form class="card w-full max-w-sm border border-base-300 bg-base-100 shadow-xl" method="post" action="login">
+    <div class="card-body gap-3 p-7">
+      <img src="static/logo.svg" alt="" class="h-10 w-10 object-contain">
+      <h1 class="text-2xl font-semibold">epgbridge</h1>
+      <p class="text-sm text-base-content/60">Введите пароль редактора.</p>
+      <input type="password" name="password" placeholder="Пароль" autofocus class="input w-full">
+      <button type="submit" class="btn btn-primary">Войти</button>
+    </div>
   </form>
 </body>
 </html>

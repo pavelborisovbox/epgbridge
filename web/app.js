@@ -6,31 +6,35 @@ const state = {
   sources: { playlists: [], epgs: [] },
   publicUrl: "",
   vod: {},
+  kids: null,
   currentGroup: "",
   selected: new Set(),
   editing: null,
+  groupsOpen: false,
   unmatched: [],
   localBusy: "",
   dragging: false,
 };
 
 const ui = {
-  btn: "inline-flex items-center justify-center rounded-xl bg-teal-400 px-3.5 py-2 text-sm font-medium text-teal-950 hover:bg-teal-300",
-  ghost: "inline-flex items-center justify-center rounded-lg border border-slate-700 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800",
-  nav: "rounded-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-800 hover:text-white",
-  navActive: "rounded-xl bg-slate-800 px-3 py-2 text-sm text-white",
-  group: "cursor-pointer rounded-xl p-2.5 hover:bg-slate-800/80",
-  groupActive: "cursor-pointer rounded-xl bg-slate-800 p-2.5",
-  channel: "grid grid-cols-[1.25rem_auto_2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-transparent bg-slate-950/70 p-3 max-md:grid-cols-[1.25rem_auto_2.5rem_minmax(0,1fr)]",
-  channelActive: "grid grid-cols-[1.25rem_auto_2.5rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-teal-400 bg-slate-950/70 p-3 max-md:grid-cols-[1.25rem_auto_2.5rem_minmax(0,1fr)]",
-  handle: "grid h-8 w-5 shrink-0 cursor-grab touch-none place-items-center rounded-md text-slate-500 hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing",
+  btn: "btn btn-primary",
+  ghost: "btn btn-ghost btn-xs border border-base-300",
+  nav: "btn btn-ghost btn-sm",
+  navActive: "btn btn-sm btn-primary btn-soft",
+  group: "group/row flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-field px-2 py-2 transition-colors hover:bg-base-300/50",
+  groupActive: "group/row flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-field bg-base-300 px-2 py-2",
+  channel: "grid cursor-pointer grid-cols-[1.25rem_1.25rem_2.5rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-base-300/60 px-3 py-2.5 transition-colors hover:bg-base-200/80",
+  channelActive: "grid cursor-pointer grid-cols-[1.25rem_1.25rem_2.5rem_minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-base-300/60 bg-base-300/70 px-3 py-2.5",
+  handle: "grid h-8 w-5 shrink-0 cursor-grab touch-none place-items-center rounded-md text-base-content/40 hover:bg-base-300 hover:text-base-content active:cursor-grabbing",
   handleOff: "invisible pointer-events-none grid h-8 w-5 shrink-0 place-items-center",
-  dragging: "opacity-50 ring-2 ring-teal-400 pointer-events-none",
-  badge: "rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400",
-  badgeOk: "rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] text-emerald-300",
-  badgeWarn: "rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] text-amber-300",
-  editorClosed: "grid gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)]",
-  editorOpen: "grid gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)_20rem]",
+  dragging: "opacity-50 ring-2 ring-primary pointer-events-none",
+  badge: "badge badge-ghost badge-sm",
+  badgeOk: "badge badge-success badge-soft badge-sm",
+  badgeWarn: "badge badge-warning badge-soft badge-sm",
+  editorClosed: "grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]",
+  editorOpen: "grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)_22rem]",
+  groupPane: "overflow-x-hidden overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 lg:block lg:max-h-[calc(100vh-10rem)]",
+  groupPaneOpen: "fixed inset-x-3 top-28 z-40 max-h-[70vh] overflow-x-hidden overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3 shadow-xl lg:static lg:max-h-[calc(100vh-10rem)]",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -164,54 +168,132 @@ function jobActive(status = state.status || {}) {
   return !!(status.epgUpdating || status.playlistUpdating || status.epgStage || status.playlistStage);
 }
 
-function currentJob() {
+function processJobs() {
   const s = state.status || {};
+  const vod = state.vod || {};
+  const jobs = [];
   if (s.epgUpdating || s.epgStage) {
-    return {
+    jobs.push({
       title: s.epgStage || "Обрабатываю гид",
       detail: s.epgDetail || "Большой XMLTV может обрабатываться несколько минут. Страницу можно не закрывать.",
       percent: Number.isFinite(s.epgPercent) ? s.epgPercent : -1,
-    };
+    });
   }
   if (s.playlistUpdating || s.playlistStage) {
-    return {
+    jobs.push({
       title: s.playlistStage || "Обновляю плейлист",
       detail: s.playlistDetail || "Читаю каналы и собираю выход для Lume.",
       percent: Number.isFinite(s.playlistPercent) ? s.playlistPercent : -1,
-    };
+    });
+  }
+  if (vod.updating) {
+    jobs.push({
+      title: vod.stage || "Обновляю каталог VPortal",
+      detail: vod.detail || "Загружаю фильмы и сериалы.",
+      percent: Number.isFinite(vod.percent) && vod.percent > 0 ? vod.percent : -1,
+    });
+  }
+  if (vod.uspeh?.updating) {
+    jobs.push({
+      title: "Обновляю Успех ТВ",
+      detail: "Загружаю видеотеку.",
+      percent: -1,
+    });
+  }
+  if (vod.kinopub?.updating) {
+    jobs.push({
+      title: "Обновляю КиноПаб",
+      detail: "Загружаю каталог.",
+      percent: -1,
+    });
+  }
+  const kids = state.kids;
+  if (kids?.running) {
+    const total = kids.scanTotal || kids.candidates || 0;
+    const pos = kids.scanTotal ? (kids.scanPos || 0) : (kids.checked || 0);
+    const percent = total > 0 ? Math.round((pos * 100) / total) : -1;
+    jobs.push({
+      title: "Проверяю возраст",
+      detail: kids.currentTitle ? `Сейчас: ${kids.currentTitle}` : "Идёт проверка возрастных рейтингов.",
+      percent,
+    });
   }
   if (state.localBusy) {
-    return {
+    jobs.push({
       title: state.localBusy,
       detail: "Дождитесь окончания обработки. Страницу можно не закрывать.",
       percent: -1,
-    };
+    });
   }
-  return null;
+  return jobs;
+}
+
+function processErrors() {
+  const s = state.status || {};
+  const vod = state.vod || {};
+  const errors = [];
+  if (s.playlistError || s.PlaylistError) errors.push(`Плейлист: ${s.playlistError || s.PlaylistError}`);
+  if (s.epgError || s.EPGError) errors.push(`Гид: ${s.epgError || s.EPGError}`);
+  if (vod.error) errors.push(`VPortal: ${vod.error}`);
+  if (vod.uspeh?.error) errors.push(`Успех ТВ: ${vod.uspeh.error}`);
+  if (vod.kinopub?.error) errors.push(`КиноПаб: ${vod.kinopub.error}`);
+  if (state.kids?.lastError && !state.kids.running) errors.push(`Возраст: ${state.kids.lastError}`);
+  return errors;
 }
 
 function renderRebuildBanner() {
   const dirty = !!(state.status && state.status.outputDirty);
-  $("rebuildBanner").classList.toggle("hidden", !dirty || jobActive() || !!state.localBusy);
+  $("rebuildOutput").classList.toggle("hidden", !dirty || jobActive() || !!state.localBusy);
 }
 
 function renderJob() {
-  const job = currentJob();
-  $("jobBanner").classList.toggle("hidden", !job);
-  $("busy").classList.toggle("hidden", !job);
+  renderProcesses();
   renderRebuildBanner();
-  if (!job) return;
-  $("jobTitle").textContent = job.title;
-  $("jobDetail").textContent = job.detail;
-  $("busy").textContent = job.title;
-  const bar = $("jobProgress");
-  if (job.percent >= 0) {
-    bar.value = job.percent;
-    $("jobPercent").textContent = `${job.percent}%`;
+}
+
+function renderProcesses() {
+  const ring = $("processRing");
+  const list = $("processList");
+  if (!ring || !list) return;
+  const jobs = processJobs();
+  const errors = processErrors();
+  const measured = jobs.filter((job) => job.percent >= 0);
+  const busy = jobs.length > 0;
+  const percentEl = $("processPercent");
+  ring.className = busy ? "radial-progress text-primary" : errors.length ? "radial-progress text-warning" : "radial-progress text-base-content/30";
+  ring.replaceChildren();
+  if (busy && measured.length) {
+    const percent = Math.min(...measured.map((job) => job.percent));
+    ring.style.setProperty("--value", String(percent));
+    ring.setAttribute("aria-valuenow", String(percent));
+    percentEl.textContent = `${percent}%`;
+    percentEl.classList.remove("hidden");
+  } else if (busy) {
+    ring.style.setProperty("--value", "18");
+    ring.removeAttribute("aria-valuenow");
+    percentEl.textContent = "";
+    percentEl.classList.add("hidden");
   } else {
-    bar.removeAttribute("value");
-    $("jobPercent").textContent = "";
+    ring.style.setProperty("--value", errors.length ? "100" : "0");
+    ring.setAttribute("aria-valuenow", errors.length ? "100" : "0");
+    percentEl.textContent = "";
+    percentEl.classList.add("hidden");
   }
+  $("processButton").setAttribute("aria-label", busy ? `Процессы: ${jobs.length}` : "Процессы");
+  $("processMenu").classList.toggle("hidden", !busy);
+  if (!busy) $("processMenu").classList.remove("dropdown-open");
+  if (!jobs.length && !errors.length) {
+    list.innerHTML = `<p class="text-sm text-base-content/60">Сейчас ничего не выполняется.</p>`;
+    return;
+  }
+  list.innerHTML = [
+    ...jobs.map((job) => {
+      const percent = job.percent >= 0 ? `<span class="shrink-0 text-xs text-primary">${job.percent}%</span>` : `<span class="loading loading-spinner loading-xs text-primary"></span>`;
+      const bar = job.percent >= 0 ? `<progress class="progress progress-primary mt-1 h-1.5 w-full" max="100" value="${job.percent}"></progress>` : "";
+      return `<div><div class="flex items-start justify-between gap-3"><strong class="text-sm">${escapeHtml(job.title)}</strong>${percent}</div><p class="mt-0.5 text-xs text-base-content/60">${escapeHtml(job.detail)}</p>${bar}</div>`;
+    }),
+    ...errors.map((text) => `<p class="text-xs text-warning">${escapeHtml(text)}</p>`),
+  ].join("");
 }
 
 async function pollStatus() {
@@ -222,6 +304,11 @@ async function pollStatus() {
     if (data.stats) state.stats = data.stats;
     if (data.publicUrl) state.publicUrl = data.publicUrl;
     if (data.vod) state.vod = data.vod;
+    try {
+      state.kids = await api("/api/kids");
+    } catch {
+      // Keep the last kids status if this poll fails.
+    }
     renderStatus();
     renderJob();
     renderVOD();
@@ -286,10 +373,46 @@ function visibleChannels() {
   });
 }
 
+function wideEditor() {
+  return window.matchMedia("(min-width: 1280px)").matches;
+}
+
+function desktopGroups() {
+  return window.matchMedia("(min-width: 1024px)").matches;
+}
+
 function syncEditorLayout() {
   const open = !$("inspector").classList.contains("hidden");
   $("editor").className = open ? ui.editorOpen : ui.editorClosed;
+  $("inspectorBackdrop").classList.toggle("hidden", !open || wideEditor());
+  document.body.classList.toggle("overflow-hidden", open && !wideEditor() && viewName() === "channels");
 }
+
+function syncGroupPane() {
+  const pane = $("groupPane");
+  const mobileOpen = state.groupsOpen && !desktopGroups();
+  pane.className = mobileOpen ? ui.groupPaneOpen : ui.groupPane + (desktopGroups() ? "" : " hidden");
+  $("groupBackdrop").classList.toggle("hidden", !mobileOpen);
+  const q = $("search").value.trim();
+  const group = state.groups.find((g) => g.id === state.currentGroup);
+  $("groupPickerLabel").textContent = q ? "Поиск" : (group ? group.name : "Группа");
+}
+
+function closeEditor() {
+  $("inspector").classList.add("hidden");
+  state.editing = null;
+  renderChannels();
+  syncEditorLayout();
+}
+
+function closeChannelMenus() {
+  ["channelMenu"].forEach((id) => {
+    const menu = $(id);
+    if (menu) menu.open = false;
+  });
+}
+
+let shownView = "";
 
 function setView() {
   const view = viewName();
@@ -297,10 +420,19 @@ function setView() {
   $("viewSources").classList.toggle("hidden", view !== "sources");
   $("viewLibrary").classList.toggle("hidden", view !== "library");
   $("viewOutput").classList.toggle("hidden", view !== "output");
-  $("channelActions").classList.toggle("hidden", view !== "channels");
+  $("pageHead").classList.add("hidden");
+  if (view !== "channels") {
+    state.groupsOpen = false;
+    $("inspector").classList.add("hidden");
+    state.editing = null;
+  }
   document.querySelectorAll("nav a[data-view]").forEach((a) => {
     a.className = a.dataset.view === view ? ui.navActive : ui.nav;
   });
+  if (shownView !== view) {
+    shownView = view;
+    document.querySelector(`nav a[data-view="${view}"]`)?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
   const titles = {
     channels: ["Каналы", "Группы и каналы перетаскиваются за ручку слева. Поиск ищет по всей библиотеке."],
     sources: ["Источники", "Добавьте один или несколько плейлистов и гидов. Ссылки хранятся только на сервере."],
@@ -312,18 +444,7 @@ function setView() {
 }
 
 function renderStatus() {
-  const s = state.status || {};
-  const st = state.stats || {};
-  $("sideStats").innerHTML = `
-    <div>В Lume: <strong class="text-slate-100">${st.visible || 0}</strong></div>
-    <div>Без EPG: <strong class="text-slate-100">${st.unmatched || 0}</strong></div>
-    <div>Плейлист: ${fmt(s.playlistOk || s.PlaylistOK)}</div>
-    <div>Гид: ${fmt(s.epgOk || s.EPGOK)}</div>
-    ${s.playlistError || s.PlaylistError ? `<div class="text-amber-300">Ошибка плейлиста: ${escapeHtml(s.playlistError || s.PlaylistError)}</div>` : ""}
-    ${s.epgError || s.EPGError ? `<div class="text-amber-300">Ошибка гида: ${escapeHtml(s.epgError || s.EPGError)}</div>` : ""}
-    ${s.epgUpdating ? `<div class="text-teal-300">Гид обрабатывается…</div>` : ""}
-    ${s.playlistUpdating ? `<div class="text-teal-300">Плейлист обновляется…</div>` : ""}
-  `;
+  renderProcesses();
 }
 
 function dragHandle(enabled) {
@@ -332,9 +453,46 @@ function dragHandle(enabled) {
   handle.dataset.dragHandle = "1";
   handle.className = enabled ? ui.handle : ui.handleOff;
   handle.setAttribute("aria-label", "Перетащить");
+  handle.dataset.tip = "Перетащить";
   handle.innerHTML = `<svg viewBox="0 0 16 16" class="h-4 w-4 fill-current" aria-hidden="true"><circle cx="5" cy="3.5" r="1.2"></circle><circle cx="11" cy="3.5" r="1.2"></circle><circle cx="5" cy="8" r="1.2"></circle><circle cx="11" cy="8" r="1.2"></circle><circle cx="5" cy="12.5" r="1.2"></circle><circle cx="11" cy="12.5" r="1.2"></circle></svg>`;
   handle.addEventListener("click", (ev) => ev.stopPropagation());
   return handle;
+}
+
+function overflowMenu(label, items) {
+  const details = document.createElement("details");
+  details.className = "dropdown dropdown-end shrink-0";
+  details.addEventListener("click", (ev) => ev.stopPropagation());
+  const summary = document.createElement("summary");
+  summary.className = "btn btn-ghost btn-square text-base-content/60";
+  summary.setAttribute("aria-label", label);
+  summary.dataset.tip = label;
+  summary.innerHTML = `<svg viewBox="0 0 16 16" class="h-4 w-4 fill-current" aria-hidden="true"><circle cx="3" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="13" cy="8" r="1.3"></circle></svg>`;
+  summary.addEventListener("click", () => {
+    requestAnimationFrame(() => {
+      const parent = details.closest(".overflow-auto");
+      if (!parent) return;
+      const bound = parent.getBoundingClientRect();
+      const rect = details.getBoundingClientRect();
+      details.classList.toggle("dropdown-top", bound.bottom - rect.bottom < 148);
+    });
+  });
+  const menu = document.createElement("div");
+  menu.className = "dropdown-content z-20 mt-1 grid min-w-44 gap-1 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl";
+  items.forEach(([text, onClick, danger]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-ghost justify-start" + (danger ? " text-error" : "");
+    button.textContent = text;
+    button.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      details.open = false;
+      onClick();
+    });
+    menu.append(button);
+  });
+  details.append(summary, menu);
+  return details;
 }
 
 function renderGroups() {
@@ -344,38 +502,36 @@ function renderGroups() {
     const li = document.createElement("li");
     li.className = g.id === state.currentGroup ? ui.groupActive : ui.group;
     li.dataset.groupId = g.id;
-    const head = document.createElement("div");
-    head.className = "flex items-start gap-2";
     const title = document.createElement("div");
     title.className = "min-w-0 flex-1";
-    title.innerHTML = `<div class="text-sm">${escapeHtml(g.name)}${g.hidden ? " · скрыта" : ""}</div><div class="mt-0.5 text-xs text-slate-400">${g.visible} из ${g.count}</div>`;
-    head.append(dragHandle(true), title);
-    const actions = document.createElement("div");
-    actions.className = "mt-2 flex flex-wrap gap-1.5 pl-7";
-    actions.append(
-      btn(g.hidden ? "Показать" : "Скрыть", () => groupAction({ action: "hide", id: g.id, hidden: !g.hidden })),
-      btn("Имя", () => {
-        const name = prompt("Новое имя группы", g.name);
-        if (name) groupAction({ action: "rename", id: g.id, name });
-      }),
-    );
+    title.innerHTML = `<div class="truncate">${escapeHtml(g.name)}${g.hidden ? " · скрыта" : ""}</div>`;
+    const count = document.createElement("span");
+    count.className = "shrink-0 text-sm tabular-nums text-base-content/50";
+    count.textContent = String(g.visible);
+    const actions = [[g.hidden ? "Показать" : "Скрыть", () => groupAction({ action: "hide", id: g.id, hidden: !g.hidden })], ["Переименовать", () => {
+      const name = prompt("Новое имя группы", g.name);
+      if (name) groupAction({ action: "rename", id: g.id, name });
+    }]];
     if (g.id !== "ungrouped") {
-      actions.append(btn("Удалить", () => {
+      actions.push(["Удалить", () => {
         if (confirm(`Удалить группу «${g.name}»? Каналы перейдут в «Без группы».`)) {
           groupAction({ action: "delete", id: g.id });
         }
-      }));
+      }, true]);
     }
-    li.append(head, actions);
+    li.append(dragHandle(true), title, count, overflowMenu("Действия с группой", actions));
     li.addEventListener("click", (ev) => {
-      if (ev.target.closest("button") || state.dragging || state.ignoreClick) return;
+      if (ev.target.closest("button, summary, details") || state.dragging || state.ignoreClick) return;
       state.currentGroup = g.id;
+      state.groupsOpen = false;
+      $("search").value = "";
       render();
     });
     list.append(li);
   });
   bindSortable(list, "[data-group-id]", saveGroupOrder);
   fillGroupSelects();
+  syncGroupPane();
 }
 
 function fillGroupSelects() {
@@ -400,120 +556,165 @@ function btn(label, onClick) {
   return b;
 }
 
+function syncSelection() {
+  const items = visibleChannels();
+  const selectedVisible = items.filter((ch) => state.selected.has(ch.key)).length;
+  const box = $("selectVisible");
+  box.disabled = items.length === 0;
+  box.checked = items.length > 0 && selectedVisible === items.length;
+  box.indeterminate = selectedVisible > 0 && selectedVisible < items.length;
+  $("selectedCount").textContent = `Выбрано ${state.selected.size}`;
+  $("bulkbar").classList.toggle("hidden", state.selected.size === 0);
+  $("channelList").querySelectorAll("[data-channel-key]").forEach((row) => {
+    const check = row.querySelector("input[type=checkbox]");
+    if (check) check.checked = state.selected.has(row.dataset.channelKey);
+  });
+}
+
+function channelNote(ch) {
+  if (!ch.available) return "нет у провайдера";
+  if (!ch.tvgId) return "нет EPG";
+  if (ch.hidden) return "скрыт";
+  if (ch.isNew) return "новый";
+  if (ch.epgMode === "manual") return "вручную";
+  return "";
+}
+
 function renderChannels() {
   const group = state.groups.find((g) => g.id === state.currentGroup);
   const q = $("search").value.trim();
   $("groupTitle").textContent = q ? "Результаты поиска" : (group ? group.name : "Каналы");
   const items = visibleChannels();
   $("groupMeta").textContent = channelCountLabel(items.length);
-  $("selectedCount").textContent = state.selected.size ? `Выбрано ${state.selected.size}` : "Ничего не выбрано";
   $("emptyChannels").classList.toggle("hidden", state.channels.length > 0);
+  $("channelList").classList.toggle("hidden", state.channels.length === 0);
   const list = $("channelList");
   list.innerHTML = "";
   items.forEach((ch) => {
     const row = document.createElement("div");
     const active = state.editing && state.editing.key === ch.key;
-    row.className = (active ? ui.channelActive : ui.channel) + (ch.hidden || !ch.available ? " opacity-60" : "");
+    row.className = (active ? ui.channelActive : ui.channel) + (ch.hidden || !ch.available ? " opacity-55" : "");
     row.dataset.channelKey = ch.key;
     const check = document.createElement("input");
     check.type = "checkbox";
-    check.className = "rounded border-slate-600 bg-slate-950";
+    check.className = "checkbox";
     check.checked = state.selected.has(ch.key);
+    check.addEventListener("click", (ev) => ev.stopPropagation());
     check.addEventListener("change", () => {
       if (check.checked) state.selected.add(ch.key);
       else state.selected.delete(ch.key);
-      renderChannels();
+      syncSelection();
     });
     const logo = document.createElement("img");
     logo.alt = "";
-    logo.className = "h-10 w-10 rounded-lg bg-slate-950 object-contain";
+    logo.className = "h-10 w-10 rounded-lg bg-base-200 object-contain";
     logo.src = appUrl("logo/" + encodeURIComponent(ch.key));
     logo.addEventListener("error", () => {
       const fallback = document.createElement("div");
-      fallback.className = "grid h-10 w-10 place-items-center rounded-lg bg-slate-950 text-xs text-slate-400";
+      fallback.className = "grid h-10 w-10 place-items-center rounded-lg bg-base-200 text-xs text-base-content/60";
       fallback.textContent = (ch.name || "?").slice(0, 1);
       logo.replaceWith(fallback);
     });
     const info = document.createElement("div");
     info.className = "min-w-0";
-    const badges = [];
-    if (!ch.tvgId) badges.push(`<span class="${ui.badgeWarn}">нет EPG</span>`);
-    else badges.push(`<span class="${ui.badgeOk}">есть EPG</span>`);
-    if (ch.epgMode === "manual") badges.push(`<span class="${ui.badge}">ручная привязка</span>`);
-    if (ch.isNew) badges.push(`<span class="${ui.badge}">новый</span>`);
-    if (ch.archive) badges.push(`<span class="${ui.badge}">архив ${escapeHtml(ch.tvgRec)}д</span>`);
-    if (ch.hidden) badges.push(`<span class="${ui.badge}">скрыт</span>`);
-    if (!ch.available) badges.push(`<span class="${ui.badgeWarn}">нет у провайдера</span>`);
-    if (ch.number) badges.push(`<span class="${ui.badge}">№ ${ch.number}</span>`);
-    const extra = playlistName(ch.playlistId);
-    info.innerHTML = `<strong class="block truncate">${escapeHtml(ch.name)}</strong><div class="truncate text-xs text-slate-400">${escapeHtml(groupName(ch.groupId))}${extra ? " · " + escapeHtml(extra) : ""}${ch.tvgId ? " · " + escapeHtml(ch.tvgId) : ""}</div><div class="mt-1.5 flex flex-wrap gap-1.5">${badges.join("")}</div>`;
-    const actions = document.createElement("div");
-    actions.className = "flex flex-wrap gap-1.5 max-md:col-span-full";
-    actions.append(
-      btn(ch.hidden ? "Показать" : "Скрыть", () => saveChannel({ key: ch.key, hidden: !ch.hidden })),
-      btn("Править", () => openEditor(ch)),
+    const note = channelNote(ch);
+    const meta = q ? groupName(ch.groupId) : "";
+    info.innerHTML = `<div class="truncate">${escapeHtml(ch.name)}</div>${meta || note ? `<div class="truncate text-sm ${note && !ch.available || note === "нет EPG" ? "text-warning" : "text-base-content/60"}">${escapeHtml([meta, note].filter(Boolean).join(" · "))}</div>` : ""}`;
+    const number = document.createElement("span");
+    number.className = "w-8 text-right text-sm tabular-nums text-base-content/50";
+    number.textContent = ch.number ? String(ch.number) : "";
+    row.append(
+      dragHandle(!q),
+      check,
+      logo,
+      info,
+      number,
+      overflowMenu("Действия с каналом", [
+        [ch.hidden ? "Показать" : "Скрыть", () => saveChannel({ key: ch.key, hidden: !ch.hidden })],
+        ["Править", () => openEditor(ch)],
+      ]),
     );
-    row.append(dragHandle(!q), check, logo, info, actions);
     row.addEventListener("click", (ev) => {
-      if (ev.target.closest("button, input") || state.dragging || state.ignoreClick) return;
+      if (ev.target.closest("button, input, summary, details") || state.dragging || state.ignoreClick) return;
       openEditor(ch);
     });
     list.append(row);
   });
+  syncSelection();
+  syncGroupPane();
   if (!q) bindSortable(list, "[data-channel-key]", saveChannelOrder);
 }
 
+function sourceCountLabel(count, one, few, many) {
+  const n = Math.abs(count) % 100;
+  const n1 = n % 10;
+  const word = n > 10 && n < 20 ? many : n1 === 1 ? one : n1 >= 2 && n1 <= 4 ? few : many;
+  return `${count} ${word}`;
+}
+
 function renderSources() {
-  renderSourceList("playlistList", state.sources.playlists || [], "playlist");
-  renderSourceList("epgList", state.sources.epgs || [], "epg");
+  const playlists = state.sources.playlists || [];
+  const epgs = state.sources.epgs || [];
+  if ($("sourcesSummary")) {
+    $("sourcesSummary").textContent = `${sourceCountLabel(playlists.length, "плейлист", "плейлиста", "плейлистов")} · ${sourceCountLabel(epgs.length, "гид", "гида", "гидов")}`;
+  }
+  renderSourceList("playlistList", playlists, "playlist");
+  renderSourceList("epgList", epgs, "epg");
+}
+
+function setSourceFormVisible(kind, visible) {
+  const form = $(kind === "epg" ? "epgForm" : "playlistForm");
+  form.classList.toggle("hidden", !visible);
+  form.classList.toggle("grid", !!visible);
 }
 
 function renderSourceList(id, items, kind) {
   const root = $(id);
   root.innerHTML = "";
   if (!items.length) {
-    root.innerHTML = `<p class="text-sm text-slate-400">Пока ничего не добавлено.</p>`;
+    root.innerHTML = `<p class="py-2 text-sm text-base-content/60">Пока ничего не добавлено.</p>`;
+    const form = $(kind === "epg" ? "epgForm" : "playlistForm");
+    if (form.classList.contains("hidden")) setSourceFormVisible(kind, true);
     return;
   }
   items.forEach((src) => {
-    const card = document.createElement("div");
-    card.className = "rounded-xl bg-slate-950/70 p-3";
-    card.innerHTML = `
-      <div class="flex items-start justify-between gap-2"><strong>${escapeHtml(src.name)}</strong><span class="${src.enabled ? ui.badgeOk : ui.badge}">${src.enabled ? "включён" : "выключен"}</span></div>
-      <div class="mt-1 text-sm text-slate-400">${escapeHtml(src.maskedUrl || "")}</div>
-      <div class="text-sm text-slate-400">${src.lastError ? "Ошибка: " + escapeHtml(src.lastError) : "Обновлён: " + fmt(src.lastOk)}</div>
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-3 border-t border-base-300 py-3 first:border-t-0 first:pt-0";
+    const text = document.createElement("div");
+    text.className = "min-w-0 flex-1";
+    text.innerHTML = `
+      <strong class="block truncate">${escapeHtml(src.name)}</strong>
+      <p class="truncate text-sm ${src.lastError ? "text-error" : "text-base-content/60"}">${escapeHtml(src.maskedUrl || "")}</p>
+      <p class="text-sm ${src.lastError ? "text-error" : "text-base-content/60"}">${escapeHtml(src.lastError ? "Ошибка: " + src.lastError : (src.enabled ? "Обновлён: " + fmt(src.lastOk) : "Выключен"))}</p>
     `;
-    const actions = document.createElement("div");
-    actions.className = "mt-2 flex flex-wrap gap-1.5";
-    actions.append(
-      btn(src.enabled ? "Выключить" : "Включить", () => updateSource({ kind, id: src.id, enabled: !src.enabled })),
-      btn("Переименовать", () => {
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.className = "toggle toggle-primary";
+    toggle.checked = !!src.enabled;
+    toggle.setAttribute("aria-label", src.enabled ? "Выключить" : "Включить");
+    toggle.addEventListener("change", () => updateSource({ kind, id: src.id, enabled: toggle.checked }));
+    row.append(text, toggle, overflowMenu("Действия с источником", [
+      ["Переименовать", () => {
         const name = prompt("Новое название", src.name);
         if (name) updateSource({ kind, id: src.id, name });
-      }),
-      btn("Заменить URL", () => {
+      }],
+      ["Заменить URL", () => {
         const url = prompt("Новый URL");
         if (url) updateSource({ kind, id: src.id, url });
-      }),
-      btn("Удалить", () => {
+      }],
+      ["Удалить", () => {
         if (confirm(`Удалить «${src.name}»?`)) deleteSource(kind, src.id);
-      }),
-    );
-    card.append(actions);
-    root.append(card);
+      }, true],
+    ]));
+    root.append(row);
   });
 }
 
 function renderOutput() {
   const st = state.stats || {};
-  $("cards").innerHTML = [
-    ["Уйдёт в Lume", st.visible || 0],
-    ["Скрыто", st.hidden || 0],
-    ["Без EPG", st.unmatched || 0],
-    ["С EPG", st.matched || 0],
-    ["Новые", st.new || 0],
-    ["С архивом", st.archive || 0],
-  ].map(([title, value]) => `<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><span class="text-sm text-slate-400">${title}</span><strong class="mt-1 block text-3xl font-semibold">${value}</strong></div>`).join("");
+  if ($("outputSummary")) {
+    $("outputSummary").textContent = `${st.visible || 0} каналов в Lume · ${st.unmatched || 0} без EPG · скрыто ${st.hidden || 0}`;
+  }
   const base = lumeBase();
   $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
   $("epgUrl").value = base ? base + "/epg.xml.gz" : "Укажите public_url";
@@ -536,6 +737,23 @@ function render() {
   renderJob();
   renderRebuildBanner();
   syncEditorLayout();
+  syncGroupPane();
+  scrollSettingsHash();
+}
+
+let scrolledSettingsHash = "";
+
+function scrollSettingsHash() {
+  const id = location.hash.slice(1);
+  if (!id.startsWith("settings") || viewName() !== "library") {
+    scrolledSettingsHash = "";
+    return;
+  }
+  if (scrolledSettingsHash === location.href) return;
+  const target = document.getElementById(id);
+  if (!target) return;
+  scrolledSettingsHash = location.href;
+  target.scrollIntoView({ block: "start" });
 }
 
 async function load() {
@@ -643,6 +861,7 @@ async function bulk(action, extra = {}) {
 
 function openEditor(ch) {
   state.editing = ch;
+  state.groupsOpen = false;
   $("inspector").classList.remove("hidden");
   $("editTitle").textContent = ch.sourceName;
   $("editName").value = ch.name;
@@ -666,7 +885,7 @@ async function searchEPG() {
   list.innerHTML = "";
   (data.channels || []).forEach((ch) => {
     const li = document.createElement("li");
-    li.className = "cursor-pointer rounded-lg px-2 py-1.5 text-sm text-slate-300 hover:bg-slate-800";
+    li.className = "cursor-pointer rounded-field px-3 py-2 text-sm text-base-content/80 hover:bg-base-300";
     li.textContent = `${ch.names[0] || ch.id} · ${ch.id}`;
     li.addEventListener("click", async () => {
       await saveChannel({ key: state.editing.key, tvgId: ch.id });
@@ -690,7 +909,7 @@ function renderUnmatched() {
   list.innerHTML = "";
   state.unmatched.filter((name) => !q || name.toLowerCase().includes(q)).forEach((name) => {
     const li = document.createElement("li");
-    li.className = "cursor-pointer border-b border-slate-800 py-2 text-sm hover:text-teal-300";
+    li.className = "cursor-pointer border-b border-base-300 py-2 text-sm hover:text-primary";
     li.textContent = name;
     li.addEventListener("click", () => {
       $("search").value = name;
@@ -740,21 +959,37 @@ function escapeHtml(s) {
 }
 
 $("search").addEventListener("input", renderChannels);
+$("selectVisible").addEventListener("change", () => {
+  visibleChannels().forEach((ch) => {
+    if ($("selectVisible").checked) state.selected.add(ch.key);
+    else state.selected.delete(ch.key);
+  });
+  syncSelection();
+});
+$("groupPicker").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  state.groupsOpen = !state.groupsOpen;
+  syncGroupPane();
+});
+$("groupBackdrop").addEventListener("click", () => {
+  state.groupsOpen = false;
+  syncGroupPane();
+});
 $("addGroup").addEventListener("click", async () => {
   const name = prompt("Имя новой группы");
   if (name) applyLibrary(await api("/api/groups", { method: "POST", body: JSON.stringify({ action: "create", name }) }));
 });
 $("selectGroup").addEventListener("click", () => {
   state.channels.filter((ch) => ch.groupId === state.currentGroup).forEach((ch) => state.selected.add(ch.key));
-  renderChannels();
+  syncSelection();
 });
 $("selectSearch").addEventListener("click", () => {
   visibleChannels().forEach((ch) => state.selected.add(ch.key));
-  renderChannels();
+  syncSelection();
 });
 $("clearSelect").addEventListener("click", () => {
   state.selected.clear();
-  renderChannels();
+  syncSelection();
 });
 $("bulkMove").addEventListener("click", () => bulk("move", { groupId: $("bulkGroup").value }));
 $("bulkHide").addEventListener("click", () => bulk("hide"));
@@ -770,16 +1005,19 @@ $("bulkMatch").addEventListener("click", async () => {
   showMatch(data);
 });
 $("matchMissing").addEventListener("click", async () => {
+  closeChannelMenus();
   const data = await api("/api/match", { method: "POST", body: JSON.stringify({ mode: "unmatched" }) });
   applyLibrary(data);
   showMatch(data);
 });
 $("matchAuto").addEventListener("click", async () => {
+  closeChannelMenus();
   const data = await api("/api/match", { method: "POST", body: JSON.stringify({ mode: "auto" }) });
   applyLibrary(data);
   showMatch(data);
 });
 $("autoNumber").addEventListener("click", async () => {
+  closeChannelMenus();
   applyLibrary(await api("/api/autonumber", {
     method: "POST",
     body: JSON.stringify({ overwriteManual: $("overwriteNumbers").checked }),
@@ -791,9 +1029,7 @@ $("epgSearch").addEventListener("input", () => {
 });
 $("clearEPG").addEventListener("click", async () => {
   await saveChannel({ key: state.editing.key, tvgId: "" });
-  $("inspector").classList.add("hidden");
-  state.editing = null;
-  syncEditorLayout();
+  closeEditor();
 });
 $("saveChannel").addEventListener("click", async () => {
   const number = $("editNumber").value.trim();
@@ -809,10 +1045,25 @@ $("saveChannel").addEventListener("click", async () => {
   await saveChannel(body);
   toast("Канал сохранён");
 });
-$("closeInspector").addEventListener("click", () => {
-  $("inspector").classList.add("hidden");
-  state.editing = null;
-  renderChannels();
+$("closeInspector").addEventListener("click", closeEditor);
+$("inspectorBackdrop").addEventListener("click", closeEditor);
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || $("matchDialog").open) return;
+  const openMenu = document.querySelector("details.dropdown[open]");
+  if (openMenu) {
+    openMenu.open = false;
+    return;
+  }
+  if (state.groupsOpen) {
+    state.groupsOpen = false;
+    syncGroupPane();
+    return;
+  }
+  if (!$("inspector").classList.contains("hidden")) closeEditor();
+});
+window.addEventListener("resize", () => {
+  if (desktopGroups()) state.groupsOpen = false;
+  syncGroupPane();
   syncEditorLayout();
 });
 $("unmatchedSearch").addEventListener("input", renderUnmatched);
@@ -826,6 +1077,7 @@ async function submitSource(form, kind) {
       body: JSON.stringify({ kind, name: data.get("name"), url: data.get("url") }),
     }));
     form.reset();
+    setSourceFormVisible(kind, false);
     toast(kind === "playlist" ? "Плейлист добавлен" : "Гид добавлен");
   } catch (err) {
     toast(err.message);
@@ -843,6 +1095,16 @@ $("epgForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   submitSource(ev.target, "epg");
 });
+$("playlistAddBtn").addEventListener("click", () => {
+  setSourceFormVisible("playlist", true);
+  $("playlistForm").querySelector("input")?.focus();
+});
+$("epgAddBtn").addEventListener("click", () => {
+  setSourceFormVisible("epg", true);
+  $("epgForm").querySelector("input")?.focus();
+});
+$("playlistAddCancel").addEventListener("click", () => setSourceFormVisible("playlist", false));
+$("epgAddCancel").addEventListener("click", () => setSourceFormVisible("epg", false));
 $("refreshPlaylists").addEventListener("click", async () => {
   busy(true, "Обновляю плейлисты…");
   try {
@@ -900,33 +1162,55 @@ document.querySelectorAll("nav a[data-view], #emptyChannels a").forEach((a) => {
     render();
   });
 });
+$("processButton").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  $("processMenu").classList.toggle("dropdown-open");
+});
+document.addEventListener("click", (ev) => {
+  document.querySelectorAll("details.dropdown[open]").forEach((menu) => {
+    if (!menu.contains(ev.target)) menu.open = false;
+  });
+  if (!$("processMenu").contains(ev.target)) $("processMenu").classList.remove("dropdown-open");
+});
 window.addEventListener("popstate", render);
+window.addEventListener("hashchange", () => {
+  scrolledSettingsHash = "";
+  scrollSettingsHash();
+});
+
+function vodCountText(item) {
+  if (!item) return "";
+  if (item.error) return item.error;
+  if (item.updating) return "обновляется";
+  return `${item.movies || 0} фильмов · ${item.series || 0} сериалов`;
+}
 
 function renderVOD() {
   const vod = state.vod || {};
-  const cards = $("vodCards");
-  if (!cards) return;
+  const summary = $("vodSummary");
+  if (summary) {
+    summary.textContent = vod.updating
+      ? "Каталог обновляется…"
+      : `${vod.movies || 0} фильмов · ${vod.series || 0} сериалов`;
+  }
   const u = vod.uspeh;
   const status = $("uspehState");
-  status.className = u?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
-  status.textContent = vod.uspehEnabled === false ? "Успех ТВ отключён. Обновление приостановлено."
-    : !u ? "Фильмы и сериалы появятся в Xtream после синхронизации."
-    : u.error ? `Успех ТВ: ${u.error}`
-    : u.updating ? "Успех ТВ: загружаю видеотеку…"
-    : `Успех ТВ: фильмов — ${u.movies}, сериалов — ${u.series}.`;
+  if (status) {
+    status.className = u?.error ? "text-sm text-error" : "text-sm text-base-content/60";
+    status.textContent = vod.uspehEnabled === false ? "Отключён."
+      : !u ? "Появится в Xtream после синхронизации."
+      : vodCountText(u);
+  }
   const kp = vod.kinopub;
   const kinoStatus = $("kinopubState");
-  kinoStatus.className = kp?.error ? "text-sm text-rose-300" : "text-sm text-slate-400";
-  kinoStatus.textContent = vod.kinopubEnabled === false ? "КиноПаб отключён. Обновление приостановлено."
-    : !kp ? "Фильмы и сериалы появятся в Xtream после синхронизации."
-    : kp.error ? `КиноПаб: ${kp.error}`
-    : kp.updating ? "КиноПаб: загружаю каталог…"
-    : `КиноПаб: фильмов — ${kp.movies}, сериалов — ${kp.series}.`;
-  cards.innerHTML = [
-    ["Фильмы", vod.movies || 0],
-    ["Сериалы", vod.series || 0],
-    ["Каталог", vod.updating ? "обновляется" : (vod.ready ? "готов" : "нет")],
-  ].map(([title, value]) => `<div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><span class="text-sm text-slate-400">${title}</span><strong class="mt-1 block text-3xl font-semibold">${value}</strong></div>`).join("");
+  if (kinoStatus) {
+    kinoStatus.className = kp?.error ? "text-sm text-error" : "text-sm text-base-content/60";
+    kinoStatus.textContent = vod.kinopubEnabled === false ? "Отключён."
+      : !kp ? "Появится в Xtream после синхронизации."
+      : vodCountText(kp);
+  }
+  if ($("uspehEnabled")?.checked && u && !u.error) $("uspehSwitchState").textContent = vodCountText(u);
+  if ($("kinopubEnabled")?.checked && kp && !kp.error) $("kinopubSwitchState").textContent = vodCountText(kp);
 }
 
 function setSourceFieldsVisible(source, visible) {
@@ -972,43 +1256,109 @@ for (const source of ["portal", "uspeh", "kinopub"]) {
   });
 }
 
+function setClearRow(id, on) {
+  const row = $(id);
+  if (!row) return;
+  row.classList.toggle("hidden", !on);
+  row.classList.toggle("flex", !!on);
+}
+
+function setKidsFieldsVisible(visible) {
+  const fields = $("kidsFields");
+  fields.classList.toggle("hidden", !visible);
+  fields.classList.toggle("grid", !!visible);
+}
+
 function applySettingsView(data) {
   $("publicUrl").value = data.publicUrl || "";
   $("xtreamUsername").value = data.xtreamUsername || "";
-  $("xtreamPassword").placeholder = data.xtreamSet ? "пароль сохранён, введите новый чтобы заменить" : "пароль Xtream";
+  $("xtreamPassword").placeholder = data.xtreamSet ? "пароль сохранён" : "пароль Xtream";
   $("kidsEnabled").checked = !!data.kidsEnabled;
   $("kidsSwitchState").textContent = data.kidsEnabled ? "Включён" : "Выключен";
+  setKidsFieldsVisible(!!data.kidsEnabled);
   $("kidsUsername").value = data.kidsUsername || "kids";
-  $("kidsPassword").placeholder = data.kidsPasswordSet ? "отдельный пароль сохранён" : "совпадает с Xtream";
+  $("kidsPassword").placeholder = data.kidsPasswordSet ? "отдельный пароль сохранён" : "как основной";
   $("kidsMaxAge").value = String(data.kidsMaxAge ?? 12);
   $("kidsTvGroups").value = (data.kidsTvGroups || []).join(", ");
   loadKidsStatus();
   renderSourceSwitch("portal", data.portalConfigured, data.portalEnabled);
   renderSourceSwitch("uspeh", data.uspehSet, data.uspehEnabled);
   renderSourceSwitch("kinopub", data.kinopubSet, data.kinopubEnabled);
-  $("portalState").textContent = data.portalConfigured ? "VPortal настроен." : "Портал ещё не задан.";
+  $("portalState").textContent = data.portalConfigured ? "Ссылка сохранена." : "Ссылка ещё не задана.";
   $("uspehUrl").value = data.uspehUrl || "";
-  $("uspehToken").placeholder = data.uspehSet ? "Токен сохранён, введите новый для замены" : "Токен из личного кабинета";
-  $("clearUspehRow").classList.toggle("hidden", !data.uspehSet);
-  $("clearUspehRow").classList.toggle("flex", !!data.uspehSet);
+  $("uspehToken").placeholder = data.uspehSet ? "токен сохранён" : "токен из личного кабинета";
+  setClearRow("clearUspehRow", data.uspehSet);
   $("kinopubUrl").value = data.kinopubUrl || "";
-  $("kinopubClientId").placeholder = data.kinopubClientSet ? "client_id сохранён, введите новый чтобы заменить" : "client_id своего API-клиента";
-  $("kinopubClientSecret").placeholder = data.kinopubClientSet ? "секрет сохранён, введите новый чтобы заменить" : "client_secret своего API-клиента";
-  $("clearKinopubRow").classList.toggle("hidden", !data.kinopubClientSet && !data.kinopubSet);
-  $("clearKinopubRow").classList.toggle("flex", !!(data.kinopubClientSet || data.kinopubSet));
+  $("kinopubClientId").placeholder = data.kinopubClientSet ? "сохранён" : "client_id";
+  $("kinopubClientSecret").placeholder = data.kinopubClientSet ? "сохранён" : "client_secret";
+  setClearRow("clearKinopubRow", data.kinopubClientSet || data.kinopubSet);
   $("kinopubConnect").disabled = !data.kinopubUrl || !data.kinopubClientSet;
   $("kinopubRefresh").disabled = !data.kinopubSet || !data.kinopubEnabled;
   $("kinopubAutoFresh").checked = !!data.kinopubAutoFresh;
-  $("kinopubAuth").textContent = data.kinopubSet ? "КиноПаб подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "КиноПаб ещё не подключён.";
-  $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
-  $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
-  $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён, введите новый чтобы заменить" : "ключ не задан";
+  $("kinopubAuth").textContent = data.kinopubSet ? "Подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "Ещё не подключён.";
+  $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён" : "ключ не задан";
+  $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён" : "ключ не задан";
+  $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён" : "ключ не задан";
+  setClearRow("clearTmdbRow", data.tmdbSet);
+  setClearRow("clearImdbRow", data.imdbSet);
+  setClearRow("clearKinopoiskRow", data.kinopoiskSet);
+  renderVOD();
+  rememberSettingsBaseline();
+}
+
+let settingsBaseline = "";
+
+function settingsSnapshot() {
+  return JSON.stringify({
+    publicUrl: $("publicUrl").value.trim(),
+    xtreamUsername: $("xtreamUsername").value.trim(),
+    xtreamPassword: $("xtreamPassword").value.trim(),
+    kidsEnabled: $("kidsEnabled").checked,
+    kidsUsername: $("kidsUsername").value.trim(),
+    kidsPassword: $("kidsPassword").value.trim(),
+    kidsMaxAge: Number($("kidsMaxAge").value),
+    kidsTvGroups: $("kidsTvGroups").value.split(",").map((s) => s.trim()).filter(Boolean).join(", "),
+    portalLink: $("portalLink").value.trim(),
+    uspehUrl: $("uspehUrl").value.trim(),
+    uspehToken: $("uspehToken").value.trim(),
+    clearUspeh: $("clearUspeh").checked,
+    kinopubUrl: $("kinopubUrl").value.trim(),
+    kinopubClientId: $("kinopubClientId").value.trim(),
+    kinopubClientSecret: $("kinopubClientSecret").value.trim(),
+    kinopubAutoFresh: $("kinopubAutoFresh").checked,
+    clearKinopub: $("clearKinopub").checked,
+    tmdbApiKey: $("tmdbApiKey").value.trim(),
+    imdbApiKey: $("imdbApiKey").value.trim(),
+    kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+    clearTmdb: $("clearTmdb").checked,
+    clearImdb: $("clearImdb").checked,
+    clearKinopoisk: $("clearKinopoisk").checked,
+  });
+}
+
+function settingsDirty() {
+  return !!settingsBaseline && settingsSnapshot() !== settingsBaseline;
+}
+
+function syncSettingsSave() {
+  const bar = $("settingsSaveBar");
+  const errorVisible = !$("settingsError").classList.contains("hidden");
+  const show = settingsDirty() || errorVisible;
+  bar.classList.toggle("hidden", !show);
+  bar.classList.toggle("flex", show);
+}
+
+function rememberSettingsBaseline() {
+  settingsBaseline = settingsSnapshot();
+  $("settingsOk").classList.add("hidden");
+  syncSettingsSave();
 }
 
 function showSettingsError(message) {
   $("settingsError").textContent = message || "";
   $("settingsError").classList.toggle("hidden", !message);
   $("settingsOk").classList.add("hidden");
+  syncSettingsSave();
 }
 
 async function loadSettings() {
@@ -1039,7 +1389,10 @@ function scheduleKidsStatusPoll(active) {
 }
 
 function renderKidsStatus(st) {
-  if (!st || !$("kidsScanStatus")) return;
+  if (!st) return;
+  state.kids = st;
+  renderProcesses();
+  if (!$("kidsScanStatus")) return;
   const total = st.candidates || 0;
   const checked = st.checked || 0;
   const pct = total > 0 ? Math.round((checked * 100) / total) : 0;
@@ -1077,6 +1430,7 @@ async function loadKidsStatus() {
 
 $("kidsEnabled").addEventListener("change", () => {
   $("kidsSwitchState").textContent = $("kidsEnabled").checked ? "Включён" : "Выключен";
+  setKidsFieldsVisible($("kidsEnabled").checked);
 });
 
 $("kidsScanBtn").addEventListener("click", async () => {
@@ -1137,11 +1491,14 @@ $("settingsForm").addEventListener("submit", async (event) => {
     $("clearKinopoisk").checked = false;
     applySettingsView(data);
     pollStatus();
-    $("settingsOk").classList.remove("hidden");
+    toast("Настройки сохранены.");
   } catch (err) {
     showSettingsError(err.message || "Не удалось сохранить настройки.");
   }
 });
+
+$("settingsForm").addEventListener("input", syncSettingsSave);
+$("settingsForm").addEventListener("change", syncSettingsSave);
 
 $("checkBtn").addEventListener("click", async () => {
   $("checkBtn").disabled = true;
@@ -1158,7 +1515,8 @@ $("checkBtn").addEventListener("click", async () => {
     [["tmdb", "tmdbCheck"], ["imdb", "imdbCheck"], ["kinopoisk", "kinopoiskCheck"]].forEach(([key, id]) => {
       const result = data[key] || {};
       $(id).textContent = result.message || "не удалось проверить ключ";
-      $(id).className = result.ok ? "text-sm text-emerald-300" : "text-sm text-rose-300";
+      $(id).className = result.ok ? "text-sm text-success" : "text-sm text-error";
+      $(id).classList.remove("hidden");
     });
   } catch (err) {
     showSettingsError(err.message || "Не удалось проверить ключи.");
@@ -1173,7 +1531,7 @@ async function pollKinopubAuth() {
     const data = await api("/api/kinopub/auth");
     const auth = $("kinopubAuth");
     if (data.connected) {
-      auth.className = "text-sm text-emerald-300";
+      auth.className = "text-sm text-success";
       auth.textContent = "КиноПаб подключён.";
       kinopubPoll = 0;
       await loadSettings();
@@ -1181,7 +1539,7 @@ async function pollKinopubAuth() {
       return;
     }
     if (data.pending && data.userCode) {
-      auth.className = "text-sm text-teal-300";
+      auth.className = "text-sm text-primary";
       const uri = data.uri || "";
       auth.replaceChildren();
       const code = document.createElement("strong");
@@ -1202,11 +1560,11 @@ async function pollKinopubAuth() {
       return;
     }
     if (data.error) {
-      auth.className = "text-sm text-rose-300";
+      auth.className = "text-sm text-error";
       auth.textContent = data.error;
     }
   } catch (err) {
-    $("kinopubAuth").className = "text-sm text-rose-300";
+    $("kinopubAuth").className = "text-sm text-error";
     $("kinopubAuth").textContent = err.message || "Не удалось проверить авторизацию КиноПаб.";
   }
 }
@@ -1272,8 +1630,71 @@ $("refreshVOD").addEventListener("click", async () => {
   }
 });
 
+let iconTipTimer = 0;
+let iconTipTarget = null;
+
+function hideIconTip() {
+  clearTimeout(iconTipTimer);
+  iconTipTarget = null;
+  $("iconTip").classList.add("hidden");
+}
+
+function placeIconTip(target) {
+  const tip = $("iconTip");
+  const rect = target.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  let top = rect.top - height - 8;
+  if (top < 8) top = rect.bottom + 8;
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+function showIconTip(target, immediate) {
+  const text = target.getAttribute("data-tip");
+  if (!text) return;
+  clearTimeout(iconTipTimer);
+  iconTipTarget = target;
+  const reveal = () => {
+    if (iconTipTarget !== target || !target.isConnected) return;
+    const tip = $("iconTip");
+    tip.textContent = text;
+    tip.classList.remove("hidden");
+    placeIconTip(target);
+  };
+  if (immediate) reveal();
+  else iconTipTimer = setTimeout(reveal, 180);
+}
+
+function iconTipFrom(node) {
+  return node && node.closest ? node.closest("[data-tip]") : null;
+}
+
+document.addEventListener("pointerover", (ev) => {
+  const target = iconTipFrom(ev.target);
+  if (target) showIconTip(target, false);
+});
+document.addEventListener("pointerout", (ev) => {
+  const target = iconTipFrom(ev.target);
+  if (!target) return;
+  if (ev.relatedTarget && target.contains(ev.relatedTarget)) return;
+  if (iconTipTarget === target) hideIconTip();
+});
+document.addEventListener("focusin", (ev) => {
+  const target = iconTipFrom(ev.target);
+  if (target) showIconTip(target, true);
+});
+document.addEventListener("focusout", (ev) => {
+  const target = iconTipFrom(ev.target);
+  if (target && iconTipTarget === target) hideIconTip();
+});
+document.addEventListener("scroll", hideIconTip, true);
+document.addEventListener("pointerdown", hideIconTip);
+
 load().catch((err) => {
-  $("sideStats").textContent = err.message;
+  toast(err.message);
 }).finally(() => {
   pollStatus();
   loadSettings().catch(() => showSettingsError("Не удалось загрузить настройки."));

@@ -22,3 +22,4 @@ kinopoisk-stills.json
 poster-resolve.json
 
 *.md
+node_modules/
