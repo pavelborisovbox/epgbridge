@@ -93,5 +93,11 @@ func (a *app) vodStatusView() map[string]any {
 		"kinopoiskReady": cfg.KinopoiskAPIKey != "",
 		"xtreamUsername": cfg.XtreamUsername,
 		"xtreamPassword": cfg.XtreamPassword,
+		"kidsEnabled":    cfg.KidsEnabled,
+		"kidsUsername":   firstNonEmpty(cfg.KidsUsername, "kids"),
+		"kidsPassword":   firstNonEmpty(cfg.KidsPassword, cfg.XtreamPassword),
+		"kidsMovies":     a.kidsMovieCount(),
+		"kidsSeries":     a.kidsSeriesCount(),
+		"kidsChannels":   a.kidsChannelCount(),
 	}
 }

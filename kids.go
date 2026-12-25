@@ -178,6 +178,30 @@ func (a *app) kidsGroupAllowed(g Group, displayName string) bool {
 	return false
 }
 
+func (a *app) kidsChannelCount() int {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.lib == nil {
+		return 0
+	}
+	n := 0
+	for _, group := range a.lib.sortedGroups() {
+		if group.Hidden {
+			continue
+		}
+		name := a.lib.displayGroupName(group)
+		if !a.kidsGroupAllowed(group, name) {
+			continue
+		}
+		for _, ch := range a.lib.channelsInGroup(group.ID) {
+			if ch.Available && !ch.Hidden {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 func (a *app) kidsLiveCategories() []map[string]any {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -257,6 +281,44 @@ func (a *app) kidsAgeAllowed(key string) bool {
 		return false
 	}
 	return entry.Age <= maxAge
+}
+
+func (a *app) kidsMovieCount() int {
+	kino := a.kinoSource().snapshot().vod
+	if kino == nil {
+		return 0
+	}
+	n := 0
+	seen := make(map[string]bool)
+	for _, item := range kino.movies {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+			continue
+		}
+		seen[item.ID] = true
+		if a.kidsAgeAllowed("movie:" + item.ID) {
+			n++
+		}
+	}
+	return n
+}
+
+func (a *app) kidsSeriesCount() int {
+	kino := a.kinoSource().snapshot().vod
+	if kino == nil {
+		return 0
+	}
+	n := 0
+	seen := make(map[string]bool)
+	for _, item := range kino.series {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+			continue
+		}
+		seen[item.ID] = true
+		if a.kidsAgeAllowed("series:" + item.ID) {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *app) kidsMovies(categoryID string) []map[string]any {

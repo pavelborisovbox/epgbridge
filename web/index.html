@@ -368,10 +368,11 @@
       <p class="mb-3 hidden text-sm text-warning" id="publicUrlHint">Укажите адрес сервера в видеотеке, иначе Lume не найдёт гид и логотипы.</p>
 
       <section class="mb-3 rounded-box border border-base-300 bg-base-100 p-4">
-        <div class="mb-3 flex items-center justify-between gap-3">
+        <div class="mb-1 flex items-center justify-between gap-3">
           <h2 class="font-semibold">Плейлист и гид</h2>
           <a class="btn btn-ghost border border-base-300" href="playlist.m3u" download="playlist.m3u">Скачать M3U</a>
         </div>
+        <p id="playlistStats" class="mb-3 text-sm text-base-content/60">Загрузка…</p>
         <div class="grid gap-3">
           <label class="grid gap-1 text-sm">M3U
             <span class="flex gap-2">
@@ -394,7 +395,7 @@
 
       <section class="mb-3 rounded-box border border-base-300 bg-base-100 p-4">
         <h2 class="mb-1 font-semibold">Xtream</h2>
-        <p class="mb-3 text-sm text-base-content/60">Для фильмов и сериалов. Каналы подключаются через M3U.</p>
+        <p id="xtreamStats" class="mb-3 text-sm text-base-content/60">Загрузка…</p>
         <div class="grid gap-3">
           <label class="grid gap-1 text-sm">Сервер
             <span class="flex gap-2">
@@ -416,6 +417,38 @@
             <span class="flex gap-2">
               <input id="xtreamPass" readonly class="input min-w-0 flex-1 font-mono text-sm">
               <button type="button" data-copy="xtreamPass" class="btn btn-ghost btn-square shrink-0 border border-base-300" aria-label="Копировать пароль" data-tip="Копировать пароль">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section id="kidsOutput" class="mb-3 rounded-box border border-base-300 bg-base-100 p-4">
+        <h2 class="mb-1 font-semibold">Xtream Kids</h2>
+        <p id="kidsStats" class="text-sm text-base-content/60">Загрузка…</p>
+        <p id="kidsOutputHint" class="mb-3 text-sm text-base-content/60">Отдельный вход: детские каналы и фильмы подходящего возраста.</p>
+        <div id="kidsOutputFields" class="grid gap-3">
+          <label class="grid gap-1 text-sm">Сервер
+            <span class="flex gap-2">
+              <input id="kidsUrl" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="kidsUrl" class="btn btn-primary btn-square shrink-0" aria-label="Копировать сервер Kids" data-tip="Копировать сервер">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+          <label class="grid gap-1 text-sm">Логин
+            <span class="flex gap-2">
+              <input id="kidsUser" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="kidsUser" class="btn btn-ghost btn-square shrink-0 border border-base-300" aria-label="Копировать логин Kids" data-tip="Копировать логин">
+                <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
+              </button>
+            </span>
+          </label>
+          <label class="grid gap-1 text-sm">Пароль
+            <span class="flex gap-2">
+              <input id="kidsPass" readonly class="input min-w-0 flex-1 font-mono text-sm">
+              <button type="button" data-copy="kidsPass" class="btn btn-ghost btn-square shrink-0 border border-base-300" aria-label="Копировать пароль Kids" data-tip="Копировать пароль">
                 <svg viewBox="0 0 16 16" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.2"></rect><path d="M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1A1.2 1.2 0 0 0 4.2 10.5H5.5"></path></svg>
               </button>
             </span>

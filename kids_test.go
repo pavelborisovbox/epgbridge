@@ -106,6 +106,22 @@ func TestKidsXtreamIsolationAndAgeFilter(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &shows); err != nil || len(shows) != 1 || shows[0]["name"] != "Мультсериал 0+" {
 		t.Fatalf("kids series = %s", rec.Body.String())
 	}
+
+	if a.kidsChannelCount() != 1 || len(a.kidsMovies("")) != 1 || len(a.kidsSeries("")) != 1 {
+		t.Fatalf("kids output counts movies=%d series=%d channels=%d", len(a.kidsMovies("")), len(a.kidsSeries("")), a.kidsChannelCount())
+	}
+	view := a.vodStatusView()
+	if view["kidsEnabled"] != true || view["kidsMovies"] != 1 || view["kidsSeries"] != 1 || view["kidsChannels"] != 1 {
+		t.Fatalf("kids status counts = %#v", map[string]any{
+			"kidsEnabled":  view["kidsEnabled"],
+			"kidsMovies":   view["kidsMovies"],
+			"kidsSeries":   view["kidsSeries"],
+			"kidsChannels": view["kidsChannels"],
+		})
+	}
+	if view["kidsUsername"] != "kids" {
+		t.Fatalf("kids username = %v", view["kidsUsername"])
+	}
 }
 
 func TestAgeScanRateLimitFallback(t *testing.T) {

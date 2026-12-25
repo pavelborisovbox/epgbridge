@@ -312,6 +312,7 @@ async function pollStatus() {
     renderStatus();
     renderJob();
     renderVOD();
+    renderOutput();
     if (wasActive && !jobActive() && !state.localBusy && !state.dragging) {
       await load();
     }
@@ -710,19 +711,39 @@ function renderSourceList(id, items, kind) {
   });
 }
 
+function outputStatsText(movies, series, channels) {
+  return `${sourceCountLabel(movies || 0, "фильм", "фильма", "фильмов")} · ${sourceCountLabel(series || 0, "сериал", "сериала", "сериалов")} · ${sourceCountLabel(channels || 0, "канал", "канала", "каналов")}`;
+}
+
 function renderOutput() {
   const st = state.stats || {};
+  const vod = state.vod || {};
+  const channels = st.visible || 0;
   if ($("outputSummary")) {
-    $("outputSummary").textContent = `${st.visible || 0} каналов в Lume · ${st.unmatched || 0} без EPG · скрыто ${st.hidden || 0}`;
+    $("outputSummary").textContent = `${channels} каналов в Lume · ${st.unmatched || 0} без EPG · скрыто ${st.hidden || 0}`;
   }
+  if ($("playlistStats")) $("playlistStats").textContent = outputStatsText(0, 0, channels);
+  if ($("xtreamStats")) $("xtreamStats").textContent = outputStatsText(vod.movies, vod.series, channels);
+  if ($("kidsStats")) $("kidsStats").textContent = outputStatsText(vod.kidsMovies, vod.kidsSeries, vod.kidsChannels);
   const base = lumeBase();
   $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
   $("epgUrl").value = base ? base + "/epg.xml.gz" : "Укажите public_url";
   $("publicUrlHint").classList.toggle("hidden", !!base);
-  const vod = state.vod || {};
   $("xtreamUrl").value = base || "Укажите public_url";
   $("xtreamUser").value = vod.xtreamUsername || "portal";
   $("xtreamPass").value = vod.xtreamPassword || "";
+  const kidsOn = !!vod.kidsEnabled;
+  if ($("kidsOutputHint")) {
+    $("kidsOutputHint").textContent = kidsOn
+      ? "Отдельный вход: детские каналы и фильмы подходящего возраста."
+      : "Детский режим выключен в видеотеке.";
+  }
+  if ($("kidsOutputFields")) {
+    $("kidsOutputFields").classList.toggle("hidden", !kidsOn);
+  }
+  if ($("kidsUrl")) $("kidsUrl").value = base || "Укажите public_url";
+  if ($("kidsUser")) $("kidsUser").value = vod.kidsUsername || "kids";
+  if ($("kidsPass")) $("kidsPass").value = kidsOn ? (vod.kidsPassword || "") : "";
 }
 
 function render() {
