@@ -83,6 +83,7 @@ func (a *app) vodStatusView() map[string]any {
 		"nextAt":         formatTime(st.NextAt),
 		"ready":          st.Ready || movies+shows+kinoMovies+kinoShows > 0,
 		"updating":       st.Updating || updating || kinoUpdating,
+		"portalUpdating": st.Updating,
 		"stage":          st.Stage,
 		"detail":         st.Detail,
 		"percent":        st.Percent,

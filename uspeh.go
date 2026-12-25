@@ -33,13 +33,17 @@ type uspehClient struct {
 	stop         context.CancelFunc
 	catalogEvery time.Duration
 
-	mu       sync.RWMutex
-	data     uspehData
-	updating bool
-	lastErr  string
-	nextVOD  time.Time
-	lastVOD  time.Time
-	links    uspehLinks
+	mu        sync.RWMutex
+	data      uspehData
+	updating  bool
+	jobStage  string
+	jobDetail string
+	jobDone   int
+	jobTotal  int
+	lastErr   string
+	nextVOD   time.Time
+	lastVOD   time.Time
+	links     uspehLinks
 }
 
 // Published slices and maps are immutable. URLs never enter the persisted
@@ -185,8 +189,18 @@ func (u *uspehClient) status() (int, int, bool, map[string]any) {
 	return movies, shows, u.updating, map[string]any{
 		"channels": len(u.data.channels), "movies": movies, "series": shows,
 		"updating": u.updating, "error": u.lastErr,
+		"stage": u.jobStage, "detail": u.jobDetail, "percent": progressPercent(u.jobDone, u.jobTotal),
 		"updatedAt": formatTime(u.lastVOD), "nextAt": formatTime(u.nextVOD),
 	}
+}
+
+func (u *uspehClient) setProgress(stage, detail string, done, total int) {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	u.jobStage, u.jobDetail, u.jobDone, u.jobTotal = stage, detail, done, total
+	u.mu.Unlock()
 }
 
 func (u *uspehClient) refresh(force bool) {
@@ -197,6 +211,7 @@ func (u *uspehClient) refresh(force bool) {
 	}
 	u.updating = true
 	u.lastErr = ""
+	u.jobStage, u.jobDetail, u.jobDone, u.jobTotal = "Читаю каналы", "", 1, 10
 	loadVOD := force || time.Now().After(u.nextVOD)
 	u.mu.Unlock()
 
@@ -221,6 +236,7 @@ func (u *uspehClient) refresh(force bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.updating = false
+	u.jobStage, u.jobDetail, u.jobDone, u.jobTotal = "", "", 0, 0
 	if err != nil {
 		u.lastErr = err.Error()
 		if errors.Is(err, errUspehAccess) {
@@ -358,6 +374,21 @@ func (u *uspehClient) videos() (*uspehVOD, error) {
 			for _, item := range result.Items {
 				u.addVideo(v, kind, item)
 			}
+			pages := atoiDefault(result.Pages.String())
+			if pages < page {
+				pages = page
+			}
+			label := "фильмы"
+			index := 0
+			if kind == "series" {
+				label = "сериалы"
+				index = 1
+			}
+			detail := fmt.Sprintf("%s · стр. %d", label, page)
+			if pages > 1 {
+				detail = fmt.Sprintf("%s · стр. %d из %d", label, page, pages)
+			}
+			u.setProgress("Каталог", detail, index*1000+page*1000/pages, 2000)
 			if page >= atoiDefault(result.Pages.String()) {
 				break
 			}

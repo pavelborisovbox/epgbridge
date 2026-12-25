@@ -86,6 +86,10 @@ type kinoClient struct {
 	data      kinoData
 	progress  map[string]kinoState
 	updating  bool
+	jobStage  string
+	jobDetail string
+	jobDone   int
+	jobTotal  int
 	lastErr   string
 	nextVOD   time.Time
 	nextFull  time.Time
@@ -457,6 +461,7 @@ func (k *kinoClient) status() (int, int, bool, map[string]any) {
 	}
 	nextFull, nextFresh := k.nextFull, k.nextVOD
 	channels, updating, lastErr := len(k.data.channels), k.updating, k.lastErr
+	stage, detail, done, total := k.jobStage, k.jobDetail, k.jobDone, k.jobTotal
 	k.mu.RUnlock()
 	next := nextFull
 	if k.autoFresh != nil && k.autoFresh() && !nextFresh.IsZero() && (next.IsZero() || nextFresh.Before(next)) {
@@ -465,8 +470,99 @@ func (k *kinoClient) status() (int, int, bool, map[string]any) {
 	return movies, shows, updating, map[string]any{
 		"channels": channels, "movies": movies, "series": shows,
 		"updating": updating, "error": lastErr,
+		"stage": stage, "detail": detail, "percent": progressPercent(done, total),
 		"updatedAt": formatTime(updated), "nextAt": formatTime(next),
 	}
+}
+
+func progressPercent(done, total int) int {
+	if total <= 0 {
+		return 0
+	}
+	percent := done * 100 / total
+	if percent < 0 {
+		return 0
+	}
+	if percent > 100 {
+		return 100
+	}
+	return percent
+}
+
+func (k *kinoClient) setProgress(stage, detail string, done, total int) {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = stage, detail, done, total
+	k.mu.Unlock()
+}
+
+func (k *kinoClient) clearProgress() {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "", "", 0, 0
+	k.mu.Unlock()
+}
+
+func kinoKindLabel(kind string) string {
+	switch kind {
+	case "movie":
+		return "фильмы"
+	case "documovie":
+		return "документальные фильмы"
+	case "serial":
+		return "сериалы"
+	case "docuserial":
+		return "документальные сериалы"
+	default:
+		return kind
+	}
+}
+
+func kinoKinds() []string {
+	return append(append([]string{}, kinoMovieTypes...), kinoShowTypes...)
+}
+
+func kinoKindIndex(kind string) (int, int) {
+	kinds := kinoKinds()
+	for i, item := range kinds {
+		if item == kind {
+			return i, len(kinds)
+		}
+	}
+	return 0, len(kinds)
+}
+
+func kinoPageTotal(result kinoPage, page int) int {
+	pages := atoiDefault(result.Pagination.Total.String())
+	per := atoiDefault(result.Pagination.PerPage.String())
+	totalItems := atoiDefault(result.Pagination.TotalItems.String())
+	if totalItems > 0 && per > 0 {
+		pages = (totalItems + per - 1) / per
+	}
+	if pages < page {
+		return page
+	}
+	return pages
+}
+
+func (k *kinoClient) setKindProgress(stage, kind string, page, pages int) {
+	index, count := kinoKindIndex(kind)
+	if pages < 1 {
+		pages = page
+	}
+	if page > pages {
+		page = pages
+	}
+	detail := fmt.Sprintf("%s · стр. %d", kinoKindLabel(kind), page)
+	if pages > 1 {
+		detail = fmt.Sprintf("%s · стр. %d из %d", kinoKindLabel(kind), page, pages)
+	}
+	done := index*1000 + page*1000/pages
+	k.setProgress(stage, detail, done, count*1000)
 }
 
 func (k *kinoClient) authView() map[string]any {
@@ -505,6 +601,7 @@ func (k *kinoClient) refreshCatalog(force bool) {
 	}
 	k.updating = true
 	k.lastErr = ""
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "Читаю каналы", "", 1, 20
 	now := time.Now()
 	hasCatalog := k.data.vod != nil && (len(k.data.vod.movies) > 0 || len(k.data.vod.series) > 0)
 	wantFull := force || !hasCatalog || k.nextFull.IsZero() || !now.Before(k.nextFull)
@@ -527,6 +624,7 @@ func (k *kinoClient) refreshCatalog(force bool) {
 		}
 	}
 	if err == nil {
+		k.setProgress("Обновляю подборки", "Новинки и популярное", 2, 20)
 		if topErr := k.refreshTop(force || wantFull); topErr != nil {
 			log.Printf("kinopub: топ-подборки не обновлены: %s", topErr)
 			if errors.Is(topErr, errKinoAccess) {
@@ -563,6 +661,7 @@ func (k *kinoClient) refreshCatalog(force bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.updating = false
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "", "", 0, 0
 	if err != nil {
 		k.lastErr = err.Error()
 		if errors.Is(err, errKinoAccess) {
@@ -1167,6 +1266,7 @@ func (k *kinoClient) syncFresh(v *kinoVOD, progress map[string]kinoState, kind s
 			}
 		}
 		totalAdded += added
+		k.setKindProgress("Новинки", kind, page, kinoPageTotal(result, page))
 		if added == 0 || doneKinoPage(result, page) {
 			break
 		}
@@ -1208,6 +1308,7 @@ func (k *kinoClient) backfillType(v *kinoVOD, progress map[string]kinoState, kin
 				v.patchExternalIDs(item, movies)
 			}
 		}
+		k.setKindProgress("Каталог", kind, page, kinoPageTotal(result, page))
 		if doneKinoPage(result, page) {
 			progress[kind] = kinoState{NextPage: page + 1, Done: true}
 			k.publishAndSave(v, progress)

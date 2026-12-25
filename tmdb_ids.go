@@ -53,16 +53,17 @@ type tmdbIDStore struct {
 	kinopoisk map[string]kpIMDbEntry
 	dirty     int
 
-	runMu     sync.Mutex
-	running   bool
-	current   string
-	done      int
-	total     int
-	matched   int
-	missed    int
-	paused    time.Time
-	lastError string
-	needKey   bool
+	runMu      sync.Mutex
+	running    bool
+	current    string
+	done       int
+	total      int
+	matched    int
+	missed     int
+	paused     time.Time
+	pauseDaily bool
+	lastError  string
+	needKey    bool
 }
 
 type tmdbCandidate struct {
@@ -218,15 +219,17 @@ func (s *tmdbIDStore) view() map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return map[string]any{
-		"running":   s.running,
-		"current":   s.current,
-		"done":      s.done,
-		"total":     s.total,
-		"matched":   s.matched,
-		"missed":    s.missed,
-		"needKey":   s.needKey,
-		"paused":    !s.paused.IsZero() && time.Now().Before(s.paused),
-		"lastError": s.lastError,
+		"running":     s.running,
+		"current":     s.current,
+		"done":        s.done,
+		"total":       s.total,
+		"matched":     s.matched,
+		"missed":      s.missed,
+		"needKey":     s.needKey,
+		"paused":      !s.paused.IsZero() && time.Now().Before(s.paused),
+		"pausedUntil": formatTime(s.paused),
+		"pauseDaily":  s.pauseDaily && !s.paused.IsZero() && time.Now().Before(s.paused),
+		"lastError":   s.lastError,
 	}
 }
 
@@ -253,6 +256,11 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 		s.mu.Unlock()
 	}()
 
+	s.mu.Lock()
+	s.current = "Готовлю список"
+	s.done, s.total = 0, 0
+	s.mu.Unlock()
+
 	if k := a.kinoSource(); k != nil {
 		if err := k.fillExternalIDs(); err != nil && !errors.Is(err, errKinoBusy) {
 			log.Printf("tmdb: id КиноПаб не дописаны: %s", safeError(err))
@@ -274,6 +282,7 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 		return
 	}
 	s.lastError = ""
+	s.pauseDaily = false
 	s.mu.Unlock()
 
 	cands := a.tmdbCandidates()
@@ -295,9 +304,18 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 			continue
 		}
 		if err := a.resolveTMDBCandidate(ctx, cand); err != nil {
+			if errors.Is(err, errKinopoiskRateLimit) {
+				s.mu.Lock()
+				s.paused = time.Now().Add(12 * time.Hour)
+				s.pauseDaily = true
+				s.lastError = "Кинопоиск достиг дневного лимита, сопоставление продолжится позже"
+				s.mu.Unlock()
+				return
+			}
 			if errors.Is(err, errAgeRateLimit) {
 				s.mu.Lock()
 				s.paused = time.Now().Add(time.Minute)
+				s.pauseDaily = false
 				s.lastError = "TMDB временно ограничил запросы, сопоставление продолжится позже"
 				s.mu.Unlock()
 				return
@@ -532,6 +550,9 @@ func (a *app) imdbFromKinopoisk(ctx context.Context, cand tmdbCandidate) (string
 	if err := a.ageHTTPGet(ctx, base+"/api/v2.2/films/"+url.PathEscape(kpID), map[string]string{
 		"X-API-KEY": cfg.KinopoiskAPIKey,
 	}, &film); err != nil {
+		if errors.Is(err, errAgeRateLimit) {
+			return "", errKinopoiskRateLimit
+		}
 		return "", err
 	}
 	year := kinopoiskYear(film.Year)
@@ -859,7 +880,10 @@ func normalizeTMDBTitle(title string) string {
 	return strings.TrimSpace(b.String())
 }
 
-var errKinoBusy = errors.New("кинопаб занят")
+var (
+	errKinoBusy           = errors.New("кинопаб занят")
+	errKinopoiskRateLimit = errors.New("kinopoisk daily rate limit reached")
+)
 
 func (k *kinoClient) fillExternalIDs() error {
 	if k == nil {
@@ -875,6 +899,7 @@ func (k *kinoClient) fillExternalIDs() error {
 		return errKinoBusy
 	}
 	k.updating = true
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "Дописываю id", "", 1, 20
 	v := k.data.vod.clone()
 	progress := make(map[string]kinoState, len(k.progress))
 	for kind, st := range k.progress {
@@ -885,6 +910,7 @@ func (k *kinoClient) fillExternalIDs() error {
 	err := k.walkExternalIDs(v)
 	k.mu.Lock()
 	k.updating = false
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "", "", 0, 0
 	if err == nil {
 		k.externalIDs = true
 	}
@@ -924,6 +950,7 @@ func (k *kinoClient) walkExternalKind(v *kinoVOD, kind string, movies bool) erro
 		for _, item := range result.Items {
 			v.patchExternalIDs(item, movies)
 		}
+		k.setKindProgress("Дописываю id", kind, page, kinoPageTotal(result, page))
 		if doneKinoPage(result, page) || page >= kinoMaxPages || len(result.Items) == 0 {
 			return nil
 		}

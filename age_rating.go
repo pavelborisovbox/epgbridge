@@ -400,7 +400,7 @@ func (a *app) kidsStatus() map[string]any {
 	running := false
 	currentTitle := ""
 	scanPos, scanTotal := 0, 0
-	kpPaused, omdbPaused := false, false
+	kpPaused, omdbPaused, tmdbPaused := false, false, false
 	nextRunAt := ""
 	lastErr := ""
 	now := time.Now()
@@ -412,6 +412,7 @@ func (a *app) kidsStatus() map[string]any {
 		scanTotal = a.ageRatings.scanTotal
 		kpPaused = now.Before(a.ageRatings.kpPaused)
 		omdbPaused = now.Before(a.ageRatings.omdbPaused)
+		tmdbPaused = now.Before(a.ageRatings.tmdbPaused)
 		if !running && now.Before(a.ageRatings.nextRunAt) {
 			nextRunAt = a.ageRatings.nextRunAt.UTC().Format(time.RFC3339)
 		}
@@ -454,6 +455,7 @@ func (a *app) kidsStatus() map[string]any {
 		"nextRunAt":    nextRunAt,
 		"kpPaused":     kpPaused,
 		"omdbPaused":   omdbPaused,
+		"tmdbPaused":   tmdbPaused,
 		"lastError":    lastErr,
 		"maxAge":       maxAge,
 	}

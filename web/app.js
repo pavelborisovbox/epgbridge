@@ -165,8 +165,25 @@ function busy(on, message) {
 }
 
 function jobActive(status = state.status || {}) {
-  const tmdb = state.vod && state.vod.tmdb;
-  return !!(status.epgUpdating || status.playlistUpdating || status.epgStage || status.playlistStage || (tmdb && tmdb.running));
+  const vod = state.vod || {};
+  const tmdb = vod.tmdb;
+  return !!(status.epgUpdating || status.playlistUpdating || status.epgStage || status.playlistStage
+    || vod.portalUpdating || vod.uspeh?.updating || vod.kinopub?.updating
+    || state.kids?.running || (tmdb && tmdb.running));
+}
+
+function jobPercent(value) {
+  return Number.isFinite(value) && value >= 0 ? value : -1;
+}
+
+function pauseUntil(iso) {
+  const text = formatKidsNextRun(iso);
+  return text ? `продолжим в ${text}` : "продолжим позже";
+}
+
+function catalogJob(title, item, fallback) {
+  const detail = [item?.stage, item?.detail].filter(Boolean).join(" · ") || fallback;
+  return { title, detail, percent: jobPercent(item?.percent) };
 }
 
 function processJobs() {
@@ -177,45 +194,39 @@ function processJobs() {
     jobs.push({
       title: s.epgStage || "Обрабатываю гид",
       detail: s.epgDetail || "Большой XMLTV может обрабатываться несколько минут. Страницу можно не закрывать.",
-      percent: Number.isFinite(s.epgPercent) ? s.epgPercent : -1,
+      percent: jobPercent(s.epgPercent),
     });
   }
   if (s.playlistUpdating || s.playlistStage) {
     jobs.push({
       title: s.playlistStage || "Обновляю плейлист",
       detail: s.playlistDetail || "Читаю каналы и собираю выход для Lume.",
-      percent: Number.isFinite(s.playlistPercent) ? s.playlistPercent : -1,
+      percent: jobPercent(s.playlistPercent),
     });
   }
-  if (vod.updating) {
+  if (vod.portalUpdating) {
+    const stage = vod.stage === "catalog" ? "Разделы" : vod.stage === "connect" ? "Подключение" : vod.stage;
     jobs.push({
-      title: vod.stage || "Обновляю каталог VPortal",
-      detail: vod.detail || "Загружаю фильмы и сериалы.",
-      percent: Number.isFinite(vod.percent) && vod.percent > 0 ? vod.percent : -1,
+      title: "Обновляю VPortal",
+      detail: [stage, vod.detail].filter(Boolean).join(" · ") || "Загружаю фильмы и сериалы.",
+      percent: jobPercent(vod.percent),
     });
   }
   if (vod.uspeh?.updating) {
-    jobs.push({
-      title: "Обновляю Успех ТВ",
-      detail: "Загружаю видеотеку.",
-      percent: -1,
-    });
+    jobs.push(catalogJob("Обновляю Успех ТВ", vod.uspeh, "Загружаю видеотеку."));
   }
   if (vod.kinopub?.updating) {
-    jobs.push({
-      title: "Обновляю КиноПаб",
-      detail: "Загружаю каталог.",
-      percent: -1,
-    });
+    jobs.push(catalogJob("Обновляю КиноПаб", vod.kinopub, "Загружаю каталог."));
   }
   const kids = state.kids;
   if (kids?.running) {
     const total = kids.scanTotal || kids.candidates || 0;
     const pos = kids.scanTotal ? (kids.scanPos || 0) : (kids.checked || 0);
     const percent = total > 0 ? Math.round((pos * 100) / total) : -1;
+    const count = total > 0 ? `${pos} / ${total}` : "";
     jobs.push({
       title: "Проверяю возраст",
-      detail: kids.currentTitle ? `Сейчас: ${kids.currentTitle}` : "Идёт проверка возрастных рейтингов.",
+      detail: [count, kids.currentTitle].filter(Boolean).join(" · ") || "Идёт проверка возрастных рейтингов.",
       percent,
     });
   }
@@ -224,9 +235,10 @@ function processJobs() {
     const total = tmdb.total || 0;
     const done = tmdb.done || 0;
     const percent = total > 0 ? Math.round((done * 100) / total) : -1;
+    const count = total > 0 ? `${done} / ${total}` : "";
     jobs.push({
       title: "Сопоставляю TMDB",
-      detail: tmdb.current ? `Сейчас: ${tmdb.current}` : "Ищу TMDB id и возрастное ограничение.",
+      detail: [count, tmdb.current].filter(Boolean).join(" · ") || "Готовлю список.",
       percent,
     });
   }
@@ -240,6 +252,25 @@ function processJobs() {
   return jobs;
 }
 
+function processNotices() {
+  const vod = state.vod || {};
+  const tmdb = vod.tmdb || {};
+  const kids = state.kids || {};
+  const notices = [];
+  if (tmdb.paused) {
+    const title = tmdb.pauseDaily ? "Кинопоиск: дневной лимит" : "TMDB: лимит запросов";
+    notices.push(`${title} · ${pauseUntil(tmdb.pausedUntil)}`);
+  } else if (tmdb.lastError && !tmdb.running && !tmdb.needKey) {
+    notices.push(tmdb.lastError);
+  }
+  if (kids.kpPaused) notices.push(`Кинопоиск: дневной лимит · ${pauseUntil(kids.nextRunAt)}`);
+  if (kids.omdbPaused) notices.push(`OMDb: дневной лимит · ${pauseUntil(kids.nextRunAt)}`);
+  if (kids.state === "paused" && kids.lastError && !kids.kpPaused && !kids.omdbPaused) {
+    notices.push(`Возраст: ${kids.lastError} · ${pauseUntil(kids.nextRunAt)}`);
+  }
+  return notices;
+}
+
 function processErrors() {
   const s = state.status || {};
   const vod = state.vod || {};
@@ -249,7 +280,7 @@ function processErrors() {
   if (vod.error) errors.push(`VPortal: ${vod.error}`);
   if (vod.uspeh?.error) errors.push(`Успех ТВ: ${vod.uspeh.error}`);
   if (vod.kinopub?.error) errors.push(`КиноПаб: ${vod.kinopub.error}`);
-  if (state.kids?.lastError && !state.kids.running) errors.push(`Возраст: ${state.kids.lastError}`);
+  if (state.kids?.lastError && !state.kids.running && state.kids.state !== "paused") errors.push(`Возраст: ${state.kids.lastError}`);
   return errors;
 }
 
@@ -268,11 +299,13 @@ function renderProcesses() {
   const list = $("processList");
   if (!ring || !list) return;
   const jobs = processJobs();
+  const notices = processNotices();
   const errors = processErrors();
   const measured = jobs.filter((job) => job.percent >= 0);
   const busy = jobs.length > 0;
+  const visible = busy || notices.length > 0 || errors.length > 0;
   const percentEl = $("processPercent");
-  ring.className = busy ? "radial-progress text-primary" : errors.length ? "radial-progress text-warning" : "radial-progress text-base-content/30";
+  ring.className = busy ? "radial-progress text-primary" : visible ? "radial-progress text-warning" : "radial-progress text-base-content/30";
   ring.replaceChildren();
   if (busy && measured.length) {
     const percent = Math.min(...measured.map((job) => job.percent));
@@ -286,24 +319,25 @@ function renderProcesses() {
     percentEl.textContent = "";
     percentEl.classList.add("hidden");
   } else {
-    ring.style.setProperty("--value", errors.length ? "100" : "0");
-    ring.setAttribute("aria-valuenow", errors.length ? "100" : "0");
+    ring.style.setProperty("--value", visible ? "100" : "0");
+    ring.setAttribute("aria-valuenow", visible ? "100" : "0");
     percentEl.textContent = "";
     percentEl.classList.add("hidden");
   }
-  $("processButton").setAttribute("aria-label", busy ? `Процессы: ${jobs.length}` : "Процессы");
-  $("processMenu").classList.toggle("hidden", !busy);
-  if (!busy) $("processMenu").classList.remove("dropdown-open");
-  if (!jobs.length && !errors.length) {
+  $("processButton").setAttribute("aria-label", busy ? `Процессы: ${jobs.length}` : visible ? "Процессы: есть пауза или ошибка" : "Процессы");
+  $("processMenu").classList.toggle("hidden", !visible);
+  if (!visible) $("processMenu").classList.remove("dropdown-open");
+  if (!jobs.length && !notices.length && !errors.length) {
     list.innerHTML = `<p class="text-sm text-base-content/60">Сейчас ничего не выполняется.</p>`;
     return;
   }
   list.innerHTML = [
     ...jobs.map((job) => {
-      const percent = job.percent >= 0 ? `<span class="shrink-0 text-xs text-primary">${job.percent}%</span>` : `<span class="loading loading-spinner loading-xs text-primary"></span>`;
+      const percent = job.percent >= 0 ? `<span class="shrink-0 text-xs tabular-nums text-primary">${job.percent}%</span>` : `<span class="loading loading-spinner loading-xs text-primary"></span>`;
       const bar = job.percent >= 0 ? `<progress class="progress progress-primary mt-1 h-1.5 w-full" max="100" value="${job.percent}"></progress>` : "";
       return `<div><div class="flex items-start justify-between gap-3"><strong class="text-sm">${escapeHtml(job.title)}</strong>${percent}</div><p class="mt-0.5 text-xs text-base-content/60">${escapeHtml(job.detail)}</p>${bar}</div>`;
     }),
+    ...notices.map((text) => `<p class="text-xs text-warning">${escapeHtml(text)}</p>`),
     ...errors.map((text) => `<p class="text-xs text-warning">${escapeHtml(text)}</p>`),
   ].join("");
 }
