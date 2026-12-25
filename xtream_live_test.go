@@ -25,7 +25,7 @@ func TestTimeshiftRedirectsToProviderArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := strconv.FormatInt(int64(streams[0]["stream_id"].(float64)), 10)
-	live := streams[0]["direct_source"].(string)
+	live := a.liveStreamURL(id)
 
 	start := time.Now().Add(-time.Hour).In(moscowLocation).Format("2006-01-02:15-04")
 	path := fmt.Sprintf("/timeshift/portal/secret/60/%s/%s.ts", start, id)

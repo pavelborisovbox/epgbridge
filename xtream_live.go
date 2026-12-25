@@ -90,11 +90,12 @@ func (a *app) playlistStreams(r *http.Request, categoryID string) []map[string]a
 			"stream_id":           streamID,
 			"stream_icon":         item.Entry.Logo,
 			"epg_channel_id":      ch.TvgID,
-			"added":               "",
+			"added":               "0",
+			"is_adult":            0,
 			"category_id":         catID,
 			"custom_sid":          "",
 			"tv_archive":          0,
-			"direct_source":       ch.URL,
+			"direct_source":       "",
 			"tv_archive_duration": 0,
 		}
 		if days > 0 {
