@@ -1019,23 +1019,54 @@ $("clearUspeh").addEventListener("change", () => {
   $("uspehToken").disabled = $("clearUspeh").checked;
 });
 
+let kidsStatusTimer = null;
+
+function formatKidsNextRun(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function scheduleKidsStatusPoll(active) {
+  if (kidsStatusTimer) {
+    clearTimeout(kidsStatusTimer);
+    kidsStatusTimer = null;
+  }
+  if (active) {
+    kidsStatusTimer = setTimeout(loadKidsStatus, 2000);
+  }
+}
+
 function renderKidsStatus(st) {
   if (!st || !$("kidsScanStatus")) return;
+  const total = st.candidates || 0;
+  const checked = st.checked || 0;
+  const pct = total > 0 ? Math.round((checked * 100) / total) : 0;
   const parts = [
-    `Кандидатов: ${st.candidates || 0}`,
-    `проверено: ${st.checked || 0}`,
+    `Обработано: ${checked} / ${total} (${pct}%)`,
     `подходит (до ${st.maxAge}+): ${st.passed || 0}`,
   ];
-  if (st.running) parts.push("идёт проверка…");
-  if (st.lastError) parts.push(st.lastError);
+  if (st.running) {
+    parts.push(st.currentTitle ? `идёт проверка: ${st.currentTitle}` : "идёт проверка…");
+  } else if (st.state === "paused" && st.nextRunAt) {
+    parts.push(`пауза по лимиту · следующий запуск: ${formatKidsNextRun(st.nextRunAt)}`);
+  } else if (st.state === "done") {
+    parts.push("проверка завершена");
+  } else if (st.lastError) {
+    parts.push(st.lastError);
+  }
   $("kidsScanStatus").textContent = parts.join(" · ");
   $("kidsScanBtn").disabled = !!st.running;
+  scheduleKidsStatusPoll(!!st.running);
 }
 
 async function loadKidsStatus() {
   try {
     renderKidsStatus(await api("/api/kids"));
-  } catch {}
+  } catch {
+    scheduleKidsStatusPoll(false);
+  }
 }
 
 $("kidsEnabled").addEventListener("change", () => {
