@@ -98,26 +98,15 @@ func TestTMDBTitleSearchRequiresExactMatchAndConfirm(t *testing.T) {
 	}
 }
 
-func TestTMDBKinopoiskBridgeRequiresYear(t *testing.T) {
-	var kpSrv *httptest.Server
-	kpSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v2.2/films/55" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"imdbId": "tt0000055", "year": 1999, "type": "FILM"})
+func TestTMDBMatchIgnoresKinopoiskID(t *testing.T) {
+	var kpHits atomic.Int32
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kpHits.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	t.Cleanup(kpSrv.Close)
 
 	a := tmdbTestApp(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/find/tt0000055" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"movie_results": []map[string]any{{"id": 55}}})
-			return
-		}
-		if r.URL.Path == "/movie/55/release_dates" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
-			return
-		}
 		w.WriteHeader(http.StatusNotFound)
 	})
 	a.cfg.KinopoiskAPIKey = "kp-key"
@@ -127,19 +116,11 @@ func TestTMDBKinopoiskBridgeRequiresYear(t *testing.T) {
 	if err := a.resolveTMDBCandidate(context.Background(), cand); err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := a.tmdbIDs.matchedID("movie:55"); !ok || id != 55 {
-		t.Fatalf("bridged id = %d %v", id, ok)
+	if kpHits.Load() != 0 {
+		t.Fatalf("kinopoisk calls = %d, want 0", kpHits.Load())
 	}
-
-	bad := tmdbCandidate{Key: "movie:56", Name: "Фильм", Year: "2001", KinopoiskID: "55"}
-	a.tmdbIDs.mu.Lock()
-	a.tmdbIDs.kinopoisk["55"] = kpIMDbEntry{IMDbID: "tt0000055", Year: "1999"}
-	a.tmdbIDs.mu.Unlock()
-	if err := a.resolveTMDBCandidate(context.Background(), bad); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := a.tmdbIDs.matchedID("movie:56"); ok {
-		t.Fatal("year mismatch must not save a tmdb id")
+	if _, ok := a.tmdbIDs.matchedID("movie:55"); ok {
+		t.Fatal("kinopoisk id alone must not create a tmdb id")
 	}
 }
 

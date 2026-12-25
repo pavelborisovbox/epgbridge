@@ -304,14 +304,6 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 			continue
 		}
 		if err := a.resolveTMDBCandidate(ctx, cand); err != nil {
-			if errors.Is(err, errKinopoiskRateLimit) {
-				s.mu.Lock()
-				s.paused = time.Now().Add(12 * time.Hour)
-				s.pauseDaily = true
-				s.lastError = "Кинопоиск достиг дневного лимита, сопоставление продолжится позже"
-				s.mu.Unlock()
-				return
-			}
 			if errors.Is(err, errAgeRateLimit) {
 				s.mu.Lock()
 				s.paused = time.Now().Add(time.Minute)
@@ -428,13 +420,6 @@ func (a *app) tmdbCandidates() []tmdbCandidate {
 
 func (a *app) resolveTMDBCandidate(ctx context.Context, cand tmdbCandidate) error {
 	imdbID := normalizeIMDbID(cand.IMDbID)
-	if imdbID == "" && strings.TrimSpace(cand.KinopoiskID) != "" {
-		found, err := a.imdbFromKinopoisk(ctx, cand)
-		if err != nil {
-			return err
-		}
-		imdbID = found
-	}
 	if imdbID != "" {
 		if entry, ok := a.cachedIMDb(imdbID, cand.Series); ok {
 			entry.Fingerprint = tmdbFingerprint(cand)
@@ -523,88 +508,6 @@ func (a *app) saveTMDBAge(ctx context.Context, cand tmdbCandidate, tmdbID int) e
 	}
 	a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "tmdb", Status: ageStatusOK, CheckedAt: time.Now()})
 	return nil
-}
-
-func (a *app) imdbFromKinopoisk(ctx context.Context, cand tmdbCandidate) (string, error) {
-	kpID := strings.TrimSpace(cand.KinopoiskID)
-	cfg := a.currentConfig()
-	if kpID == "" || strings.TrimSpace(cfg.KinopoiskAPIKey) == "" {
-		return "", nil
-	}
-	a.tmdbIDs.mu.RLock()
-	cached, ok := a.tmdbIDs.kinopoisk[kpID]
-	a.tmdbIDs.mu.RUnlock()
-	if ok {
-		if cached.Year != "" && cand.Year != "" && cached.Year != cand.Year {
-			return "", nil
-		}
-		return normalizeIMDbID(cached.IMDbID), nil
-	}
-	base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
-	var film struct {
-		IMDbID string `json:"imdbId"`
-		Year   any    `json:"year"`
-		Type   string `json:"type"`
-		Serial *bool  `json:"serial"`
-	}
-	if err := a.ageHTTPGet(ctx, base+"/api/v2.2/films/"+url.PathEscape(kpID), map[string]string{
-		"X-API-KEY": cfg.KinopoiskAPIKey,
-	}, &film); err != nil {
-		if errors.Is(err, errAgeRateLimit) {
-			return "", errKinopoiskRateLimit
-		}
-		return "", err
-	}
-	year := kinopoiskYear(film.Year)
-	entry := kpIMDbEntry{Year: year, CheckedAt: time.Now()}
-	if year != "" && cand.Year != "" && year != cand.Year {
-		a.storeKinopoisk(kpID, entry)
-		return "", nil
-	}
-	if !kinopoiskTypeFits(film.Type, film.Serial, cand.Series) {
-		a.storeKinopoisk(kpID, entry)
-		return "", nil
-	}
-	entry.IMDbID = normalizeIMDbID(film.IMDbID)
-	a.storeKinopoisk(kpID, entry)
-	return entry.IMDbID, nil
-}
-
-func (a *app) storeKinopoisk(id string, entry kpIMDbEntry) {
-	s := a.tmdbIDs
-	s.mu.Lock()
-	s.kinopoisk[id] = entry
-	s.dirty++
-	_ = s.saveLocked()
-	s.dirty = 0
-	s.mu.Unlock()
-}
-
-func kinopoiskYear(raw any) string {
-	switch v := raw.(type) {
-	case float64:
-		if v > 0 {
-			return strconv.Itoa(int(v))
-		}
-	case string:
-		return strings.TrimSpace(v)
-	case json.Number:
-		return v.String()
-	}
-	return ""
-}
-
-func kinopoiskTypeFits(kind string, serial *bool, series bool) bool {
-	kind = strings.ToUpper(strings.TrimSpace(kind))
-	if kind == "" && serial == nil {
-		return true
-	}
-	isSeries := kind == "TV_SERIES" || kind == "MINI_SERIES" || kind == "TV_SHOW" || (serial != nil && *serial)
-	isFilm := kind == "FILM" || kind == "VIDEO" || (serial != nil && !*serial && kind == "")
-	if series {
-		return isSeries || (!isFilm && kind == "")
-	}
-	return !isSeries
 }
 
 func (a *app) findTMDBByIMDb(ctx context.Context, imdbID string, series bool) (int, string, error) {
@@ -880,10 +783,7 @@ func normalizeTMDBTitle(title string) string {
 	return strings.TrimSpace(b.String())
 }
 
-var (
-	errKinoBusy           = errors.New("кинопаб занят")
-	errKinopoiskRateLimit = errors.New("kinopoisk daily rate limit reached")
-)
+var errKinoBusy = errors.New("кинопаб занят")
 
 func (k *kinoClient) fillExternalIDs() error {
 	if k == nil {
