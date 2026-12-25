@@ -14,59 +14,67 @@ import (
 )
 
 type localSettings struct {
-	PublicURL        string    `json:"public_url,omitempty"`
-	XtreamUsername   string    `json:"xtream_username,omitempty"`
-	XtreamPassword   string    `json:"xtream_password,omitempty"`
-	PortalLink       string    `json:"portal_link,omitempty"`
-	PortalDisabled   bool      `json:"portal_disabled,omitempty"`
-	UspehURL         string    `json:"uspeh_url,omitempty"`
-	UspehToken       string    `json:"uspeh_token,omitempty"`
-	UspehDisabled    bool      `json:"uspeh_disabled,omitempty"`
-	KinoURL          string    `json:"kinopub_url,omitempty"`
-	KinoClientID     string    `json:"kinopub_client_id,omitempty"`
-	KinoClientSecret string    `json:"kinopub_client_secret,omitempty"`
-	KinoAccess       string    `json:"kinopub_access_token,omitempty"`
-	KinoRefresh      string    `json:"kinopub_refresh_token,omitempty"`
-	KinoExpiry       time.Time `json:"kinopub_expiry,omitempty"`
-	KinoDisabled     bool      `json:"kinopub_disabled,omitempty"`
-	KinoAutoFresh    bool      `json:"kinopub_auto_fresh,omitempty"`
-	TMDBAPIKey       string    `json:"tmdb_api_key,omitempty"`
-	IMDbAPIKey       string    `json:"imdb_api_key,omitempty"`
-	KinopoiskAPIKey  string    `json:"kinopoisk_api_key,omitempty"`
-	KidsEnabled      bool      `json:"kids_enabled,omitempty"`
-	KidsUsername     string    `json:"kids_username,omitempty"`
-	KidsPassword     string    `json:"kids_password,omitempty"`
-	KidsMaxAge       *int      `json:"kids_max_age,omitempty"`
-	KidsTVGroups     []string  `json:"kids_tv_groups,omitempty"`
+	PublicURL            string    `json:"public_url,omitempty"`
+	XtreamUsername       string    `json:"xtream_username,omitempty"`
+	XtreamPassword       string    `json:"xtream_password,omitempty"`
+	PortalLink           string    `json:"portal_link,omitempty"`
+	PortalDisabled       bool      `json:"portal_disabled,omitempty"`
+	UspehURL             string    `json:"uspeh_url,omitempty"`
+	UspehToken           string    `json:"uspeh_token,omitempty"`
+	UspehDisabled        bool      `json:"uspeh_disabled,omitempty"`
+	KinoURL              string    `json:"kinopub_url,omitempty"`
+	KinoClientID         string    `json:"kinopub_client_id,omitempty"`
+	KinoClientSecret     string    `json:"kinopub_client_secret,omitempty"`
+	KinoAccess           string    `json:"kinopub_access_token,omitempty"`
+	KinoRefresh          string    `json:"kinopub_refresh_token,omitempty"`
+	KinoExpiry           time.Time `json:"kinopub_expiry,omitempty"`
+	KinoDisabled         bool      `json:"kinopub_disabled,omitempty"`
+	KinoAutoFresh        bool      `json:"kinopub_auto_fresh,omitempty"`
+	TMDBAPIKey           string    `json:"tmdb_api_key,omitempty"`
+	IMDbAPIKey           string    `json:"imdb_api_key,omitempty"`
+	KinopoiskAPIKey      string    `json:"kinopoisk_api_key,omitempty"`
+	KidsEnabled          bool      `json:"kids_enabled,omitempty"`
+	KidsUsername         string    `json:"kids_username,omitempty"`
+	KidsPassword         string    `json:"kids_password,omitempty"`
+	KidsMaxAge           *int      `json:"kids_max_age,omitempty"`
+	KidsTVGroups         []string  `json:"kids_tv_groups,omitempty"`
+	PlaylistRefreshHours int       `json:"playlist_refresh_hours,omitempty"`
+	EPGRefreshHours      int       `json:"epg_refresh_hours,omitempty"`
+	CatalogRefreshHours  int       `json:"catalog_refresh_hours,omitempty"`
+	KinoFreshHours       int       `json:"kinopub_fresh_hours,omitempty"`
 }
 
 type settingsPayload struct {
-	PublicURL        *string  `json:"publicUrl"`
-	XtreamUsername   string   `json:"xtreamUsername"`
-	XtreamPassword   string   `json:"xtreamPassword"`
-	KidsEnabled      *bool    `json:"kidsEnabled"`
-	KidsUsername     string   `json:"kidsUsername"`
-	KidsPassword     string   `json:"kidsPassword"`
-	KidsMaxAge       *int     `json:"kidsMaxAge"`
-	KidsTVGroups     []string `json:"kidsTvGroups"`
-	PortalLink       string   `json:"portalLink"`
-	PortalEnabled    *bool    `json:"portalEnabled"`
-	UspehURL         *string  `json:"uspehUrl"`
-	UspehToken       string   `json:"uspehToken"`
-	UspehEnabled     *bool    `json:"uspehEnabled"`
-	ClearUspeh       bool     `json:"clearUspeh"`
-	KinoURL          *string  `json:"kinopubUrl"`
-	KinoClientID     string   `json:"kinopubClientId"`
-	KinoClientSecret string   `json:"kinopubClientSecret"`
-	KinoEnabled      *bool    `json:"kinopubEnabled"`
-	KinoAutoFresh    *bool    `json:"kinopubAutoFresh"`
-	ClearKino        bool     `json:"clearKinopub"`
-	TMDBAPIKey       string   `json:"tmdbApiKey"`
-	IMDbAPIKey       string   `json:"imdbApiKey"`
-	KinopoiskAPIKey  string   `json:"kinopoiskApiKey"`
-	ClearTMDB        bool     `json:"clearTmdb"`
-	ClearIMDb        bool     `json:"clearImdb"`
-	ClearKinopoisk   bool     `json:"clearKinopoisk"`
+	PublicURL            *string  `json:"publicUrl"`
+	XtreamUsername       string   `json:"xtreamUsername"`
+	XtreamPassword       string   `json:"xtreamPassword"`
+	KidsEnabled          *bool    `json:"kidsEnabled"`
+	KidsUsername         string   `json:"kidsUsername"`
+	KidsPassword         string   `json:"kidsPassword"`
+	KidsMaxAge           *int     `json:"kidsMaxAge"`
+	KidsTVGroups         []string `json:"kidsTvGroups"`
+	PortalLink           string   `json:"portalLink"`
+	PortalEnabled        *bool    `json:"portalEnabled"`
+	UspehURL             *string  `json:"uspehUrl"`
+	UspehToken           string   `json:"uspehToken"`
+	UspehEnabled         *bool    `json:"uspehEnabled"`
+	ClearUspeh           bool     `json:"clearUspeh"`
+	KinoURL              *string  `json:"kinopubUrl"`
+	KinoClientID         string   `json:"kinopubClientId"`
+	KinoClientSecret     string   `json:"kinopubClientSecret"`
+	KinoEnabled          *bool    `json:"kinopubEnabled"`
+	KinoAutoFresh        *bool    `json:"kinopubAutoFresh"`
+	ClearKino            bool     `json:"clearKinopub"`
+	TMDBAPIKey           string   `json:"tmdbApiKey"`
+	IMDbAPIKey           string   `json:"imdbApiKey"`
+	KinopoiskAPIKey      string   `json:"kinopoiskApiKey"`
+	ClearTMDB            bool     `json:"clearTmdb"`
+	ClearIMDb            bool     `json:"clearImdb"`
+	ClearKinopoisk       bool     `json:"clearKinopoisk"`
+	PlaylistRefreshHours *int     `json:"playlistRefreshHours"`
+	EPGRefreshHours      *int     `json:"epgRefreshHours"`
+	CatalogRefreshHours  *int     `json:"catalogRefreshHours"`
+	KinoFreshHours       *int     `json:"kinoFreshHours"`
 }
 
 func normalizePublicURL(raw string) (string, error) {
@@ -155,35 +163,51 @@ func (a *app) loadLocalSettings() {
 	if stored.KidsTVGroups != nil {
 		a.cfg.KidsTVGroups = cleanStringList(stored.KidsTVGroups)
 	}
+	if hours, ok := validRefreshHours(stored.PlaylistRefreshHours); ok {
+		a.cfg.PlaylistRefreshEvery = hoursDuration(hours)
+	}
+	if hours, ok := validRefreshHours(stored.EPGRefreshHours); ok {
+		a.cfg.EPGRefreshEvery = hoursDuration(hours)
+	}
+	if hours, ok := validRefreshHours(stored.CatalogRefreshHours); ok {
+		a.cfg.CatalogRefreshEvery = hoursDuration(hours)
+	}
+	if hours, ok := validRefreshHours(stored.KinoFreshHours); ok {
+		a.cfg.KinoFreshEvery = hoursDuration(hours)
+	}
 }
 
 func (a *app) saveLocalSettings(cfg config) error {
 	maxAge := normalizeKidsMaxAge(cfg.KidsMaxAge)
 	stored := localSettings{
-		PublicURL:        cfg.PublicURL,
-		XtreamUsername:   cfg.XtreamUsername,
-		XtreamPassword:   cfg.XtreamPassword,
-		PortalLink:       cfg.PortalLink,
-		PortalDisabled:   cfg.PortalDisabled,
-		UspehURL:         cfg.UspehURL,
-		UspehToken:       cfg.UspehToken,
-		UspehDisabled:    cfg.UspehDisabled,
-		KinoURL:          cfg.KinoURL,
-		KinoClientID:     cfg.KinoClientID,
-		KinoClientSecret: cfg.KinoClientSecret,
-		KinoAccess:       cfg.KinoAccess,
-		KinoRefresh:      cfg.KinoRefresh,
-		KinoExpiry:       cfg.KinoExpiry,
-		KinoDisabled:     cfg.KinoDisabled,
-		KinoAutoFresh:    cfg.KinoAutoFresh,
-		TMDBAPIKey:       cfg.TMDBAPIKey,
-		IMDbAPIKey:       cfg.IMDbAPIKey,
-		KinopoiskAPIKey:  cfg.KinopoiskAPIKey,
-		KidsEnabled:      cfg.KidsEnabled,
-		KidsUsername:     cfg.KidsUsername,
-		KidsPassword:     cfg.KidsPassword,
-		KidsMaxAge:       &maxAge,
-		KidsTVGroups:     cfg.KidsTVGroups,
+		PublicURL:            cfg.PublicURL,
+		XtreamUsername:       cfg.XtreamUsername,
+		XtreamPassword:       cfg.XtreamPassword,
+		PortalLink:           cfg.PortalLink,
+		PortalDisabled:       cfg.PortalDisabled,
+		UspehURL:             cfg.UspehURL,
+		UspehToken:           cfg.UspehToken,
+		UspehDisabled:        cfg.UspehDisabled,
+		KinoURL:              cfg.KinoURL,
+		KinoClientID:         cfg.KinoClientID,
+		KinoClientSecret:     cfg.KinoClientSecret,
+		KinoAccess:           cfg.KinoAccess,
+		KinoRefresh:          cfg.KinoRefresh,
+		KinoExpiry:           cfg.KinoExpiry,
+		KinoDisabled:         cfg.KinoDisabled,
+		KinoAutoFresh:        cfg.KinoAutoFresh,
+		TMDBAPIKey:           cfg.TMDBAPIKey,
+		IMDbAPIKey:           cfg.IMDbAPIKey,
+		KinopoiskAPIKey:      cfg.KinopoiskAPIKey,
+		KidsEnabled:          cfg.KidsEnabled,
+		KidsUsername:         cfg.KidsUsername,
+		KidsPassword:         cfg.KidsPassword,
+		KidsMaxAge:           &maxAge,
+		KidsTVGroups:         cfg.KidsTVGroups,
+		PlaylistRefreshHours: refreshHours(cfg.PlaylistRefreshEvery, 6),
+		EPGRefreshHours:      refreshHours(cfg.EPGRefreshEvery, 12),
+		CatalogRefreshHours:  refreshHours(cfg.CatalogRefreshEvery, 12),
+		KinoFreshHours:       refreshHours(cfg.KinoFreshEvery, 12),
 	}
 	raw, err := json.Marshal(stored)
 	if err != nil {
@@ -218,28 +242,49 @@ func (a *app) handleSettingsAPI(w http.ResponseWriter, r *http.Request) {
 func (a *app) settingsView() map[string]any {
 	cfg := a.currentConfig()
 	return map[string]any{
-		"publicUrl":        cfg.PublicURL,
-		"xtreamUsername":   cfg.XtreamUsername,
-		"xtreamSet":        cfg.XtreamPassword != "",
-		"portalConfigured": cfg.PortalLink != "",
-		"portalEnabled":    !cfg.PortalDisabled,
-		"uspehUrl":         cfg.UspehURL,
-		"uspehSet":         cfg.UspehToken != "",
-		"uspehEnabled":     !cfg.UspehDisabled,
-		"kinopubUrl":       cfg.KinoURL,
-		"kinopubClientSet": cfg.KinoClientID != "" && cfg.KinoClientSecret != "",
-		"kinopubSet":       cfg.KinoAccess != "",
-		"kinopubEnabled":   !cfg.KinoDisabled,
-		"kinopubAutoFresh": cfg.KinoAutoFresh,
-		"tmdbSet":          strings.TrimSpace(cfg.TMDBAPIKey) != "",
-		"imdbSet":          strings.TrimSpace(cfg.IMDbAPIKey) != "",
-		"kinopoiskSet":     strings.TrimSpace(cfg.KinopoiskAPIKey) != "",
-		"kidsEnabled":      cfg.KidsEnabled,
-		"kidsUsername":     firstNonEmpty(cfg.KidsUsername, "kids"),
-		"kidsPasswordSet":  cfg.KidsPassword != "",
-		"kidsMaxAge":       normalizeKidsMaxAge(cfg.KidsMaxAge),
-		"kidsTvGroups":     nonNilStrings(cfg.KidsTVGroups),
+		"publicUrl":            cfg.PublicURL,
+		"xtreamUsername":       cfg.XtreamUsername,
+		"xtreamSet":            cfg.XtreamPassword != "",
+		"portalConfigured":     cfg.PortalLink != "",
+		"portalEnabled":        !cfg.PortalDisabled,
+		"uspehUrl":             cfg.UspehURL,
+		"uspehSet":             cfg.UspehToken != "",
+		"uspehEnabled":         !cfg.UspehDisabled,
+		"kinopubUrl":           cfg.KinoURL,
+		"kinopubClientSet":     cfg.KinoClientID != "" && cfg.KinoClientSecret != "",
+		"kinopubSet":           cfg.KinoAccess != "",
+		"kinopubEnabled":       !cfg.KinoDisabled,
+		"kinopubAutoFresh":     cfg.KinoAutoFresh,
+		"tmdbSet":              strings.TrimSpace(cfg.TMDBAPIKey) != "",
+		"imdbSet":              strings.TrimSpace(cfg.IMDbAPIKey) != "",
+		"kinopoiskSet":         strings.TrimSpace(cfg.KinopoiskAPIKey) != "",
+		"kidsEnabled":          cfg.KidsEnabled,
+		"kidsUsername":         firstNonEmpty(cfg.KidsUsername, "kids"),
+		"kidsPasswordSet":      cfg.KidsPassword != "",
+		"kidsMaxAge":           normalizeKidsMaxAge(cfg.KidsMaxAge),
+		"kidsTvGroups":         nonNilStrings(cfg.KidsTVGroups),
+		"playlistRefreshHours": refreshHours(cfg.PlaylistRefreshEvery, 6),
+		"epgRefreshHours":      refreshHours(cfg.EPGRefreshEvery, 12),
+		"catalogRefreshHours":  refreshHours(cfg.CatalogRefreshEvery, 12),
+		"kinoFreshHours":       refreshHours(cfg.KinoFreshEvery, 12),
 	}
+}
+
+func validRefreshHours(hours int) (int, bool) {
+	switch hours {
+	case 1, 3, 6, 9, 12, 24:
+		return hours, true
+	default:
+		return 0, false
+	}
+}
+
+func refreshHours(every time.Duration, fallback int) int {
+	hours := int(every / time.Hour)
+	if hours < 1 {
+		return fallback
+	}
+	return hours
 }
 
 func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
@@ -351,7 +396,8 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	if payload.ClearKino || urlChanged || credsChanged {
 		next.KinoAccess, next.KinoRefresh, next.KinoExpiry = "", "", time.Time{}
 	}
-	if (next.KinoClientID != "" || next.KinoClientSecret != "" || next.KinoAccess != "") && next.KinoURL == "" {
+	kinoTouched := payload.KinoURL != nil || payload.KinoClientID != "" || payload.KinoClientSecret != "" || payload.ClearKino || payload.KinoEnabled != nil || payload.KinoAutoFresh != nil
+	if kinoTouched && (next.KinoClientID != "" || next.KinoClientSecret != "" || next.KinoAccess != "") && next.KinoURL == "" {
 		a.cfgMu.Unlock()
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "укажите адрес API КиноПаб"})
 		return
@@ -359,6 +405,42 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	applySecretUpdate(&next.TMDBAPIKey, payload.TMDBAPIKey, payload.ClearTMDB)
 	applySecretUpdate(&next.IMDbAPIKey, payload.IMDbAPIKey, payload.ClearIMDb)
 	applySecretUpdate(&next.KinopoiskAPIKey, payload.KinopoiskAPIKey, payload.ClearKinopoisk)
+	if payload.PlaylistRefreshHours != nil {
+		hours, ok := validRefreshHours(*payload.PlaylistRefreshHours)
+		if !ok {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "обновление плейлиста: выберите 1, 3, 6, 9, 12 или 24 часа"})
+			return
+		}
+		next.PlaylistRefreshEvery = hoursDuration(hours)
+	}
+	if payload.EPGRefreshHours != nil {
+		hours, ok := validRefreshHours(*payload.EPGRefreshHours)
+		if !ok {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "обновление гида: выберите 1, 3, 6, 9, 12 или 24 часа"})
+			return
+		}
+		next.EPGRefreshEvery = hoursDuration(hours)
+	}
+	if payload.CatalogRefreshHours != nil {
+		hours, ok := validRefreshHours(*payload.CatalogRefreshHours)
+		if !ok {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "обновление каталога: выберите 1, 3, 6, 9, 12 или 24 часа"})
+			return
+		}
+		next.CatalogRefreshEvery = hoursDuration(hours)
+	}
+	if payload.KinoFreshHours != nil {
+		hours, ok := validRefreshHours(*payload.KinoFreshHours)
+		if !ok {
+			a.cfgMu.Unlock()
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "обновление новинок: выберите 1, 3, 6, 9, 12 или 24 часа"})
+			return
+		}
+		next.KinoFreshEvery = hoursDuration(hours)
+	}
 	if err := a.saveLocalSettings(next); err != nil {
 		a.cfgMu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось сохранить настройки"})
@@ -382,9 +464,17 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	a.cfg.KinoClientID, a.cfg.KinoClientSecret = next.KinoClientID, next.KinoClientSecret
 	a.cfg.KinoAccess, a.cfg.KinoRefresh, a.cfg.KinoExpiry = next.KinoAccess, next.KinoRefresh, next.KinoExpiry
 	a.cfg.TMDBAPIKey, a.cfg.IMDbAPIKey, a.cfg.KinopoiskAPIKey = next.TMDBAPIKey, next.IMDbAPIKey, next.KinopoiskAPIKey
+	refreshChanged := next.PlaylistRefreshEvery != a.cfg.PlaylistRefreshEvery || next.EPGRefreshEvery != a.cfg.EPGRefreshEvery || next.CatalogRefreshEvery != a.cfg.CatalogRefreshEvery || next.KinoFreshEvery != a.cfg.KinoFreshEvery
+	a.cfg.PlaylistRefreshEvery = next.PlaylistRefreshEvery
+	a.cfg.EPGRefreshEvery = next.EPGRefreshEvery
+	a.cfg.CatalogRefreshEvery = next.CatalogRefreshEvery
+	a.cfg.KinoFreshEvery = next.KinoFreshEvery
 	a.configureUspehLocked()
 	a.configureKinoLocked()
 	a.cfgMu.Unlock()
+	if refreshChanged {
+		a.applyRefreshSchedule()
+	}
 	if publicChanged && a.lib != nil {
 		go a.rebuildOutputs(true)
 	}

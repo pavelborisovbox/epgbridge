@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestKinoXtream(t *testing.T) {
@@ -556,5 +557,26 @@ func TestKinoPrefersHLS4MultiAudio(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(enPlaylist), "\n")
 	if get(lines[len(lines)-1]) != "en-audio" {
 		t.Fatalf("failed to proxy English audio segment")
+	}
+}
+
+func TestKinoCacheSchedulesCatalogRefresh(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "kinopub.json")
+	vodAt := time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)
+	raw, err := json.Marshal(kinoCache{
+		Movies: []movie{{ID: "m1", FID: "10", Name: "Фильм"}},
+		VODAt:  vodAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &kinoClient{cachePath: path, catalogEvery: 6 * time.Hour, freshEvery: 3 * time.Hour}
+	k.loadCache()
+	if !k.lastFull.Equal(vodAt) || !k.nextFull.Equal(vodAt.Add(6*time.Hour)) || !k.nextVOD.Equal(vodAt.Add(3*time.Hour)) {
+		t.Fatalf("schedule full=%s next=%s fresh=%s", k.lastFull, k.nextFull, k.nextVOD)
 	}
 }

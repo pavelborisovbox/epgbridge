@@ -22,7 +22,7 @@ configuration:
     description: Xtream password for Lume.
   catalog_refresh_hours:
     name: Library refresh hours
-    description: How often to reload the movie and series catalog.
+    description: How often to reload the VPortal, Uspeh TV and KinoPub catalog.
   tmdb_api_key:
     name: TMDB key
     description: Optional key for episode stills and plots.

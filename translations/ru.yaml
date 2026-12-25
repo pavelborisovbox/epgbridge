@@ -22,7 +22,7 @@ configuration:
     description: Пароль Xtream для Lume.
   catalog_refresh_hours:
     name: Обновление видеотеки, часы
-    description: Как часто перечитывать каталог фильмов и сериалов.
+    description: Как часто перечитывать каталог VPortal, Успех ТВ и КиноПаб.
   tmdb_api_key:
     name: Ключ TMDB
     description: Необязательный ключ для кадров и описаний серий.

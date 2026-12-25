@@ -1290,7 +1290,50 @@ function setKidsFieldsVisible(visible) {
   fields.classList.toggle("grid", !!visible);
 }
 
+const refreshHourChoices = [1, 3, 6, 9, 12, 24];
+
+function fillRefreshSelect(id, value, fallback) {
+  const select = $(id);
+  if (!select) return;
+  const hours = Number(value) || fallback;
+  const choices = refreshHourChoices.includes(hours) ? refreshHourChoices : [...refreshHourChoices, hours].sort((a, b) => a - b);
+  select.innerHTML = choices.map((item) => `<option value="${item}">${item}</option>`).join("");
+  select.value = String(hours);
+}
+
+function applyRefreshSettings(data) {
+  fillRefreshSelect("playlistRefreshHours", data.playlistRefreshHours, 6);
+  fillRefreshSelect("epgRefreshHours", data.epgRefreshHours, 12);
+  fillRefreshSelect("catalogRefreshHours", data.catalogRefreshHours, 12);
+  fillRefreshSelect("kinoFreshHours", data.kinoFreshHours, 12);
+  rememberRefreshBaseline();
+}
+
+function refreshSnapshot() {
+  return JSON.stringify({
+    playlistRefreshHours: Number($("playlistRefreshHours")?.value || 0),
+    epgRefreshHours: Number($("epgRefreshHours")?.value || 0),
+    catalogRefreshHours: Number($("catalogRefreshHours")?.value || 0),
+    kinoFreshHours: Number($("kinoFreshHours")?.value || 0),
+  });
+}
+
+let refreshBaseline = "";
+
+function rememberRefreshBaseline() {
+  refreshBaseline = refreshSnapshot();
+  syncRefreshSave();
+}
+
+function syncRefreshSave() {
+  const button = $("refreshSave");
+  if (!button) return;
+  const dirty = !!refreshBaseline && refreshSnapshot() !== refreshBaseline;
+  button.classList.toggle("hidden", !dirty);
+}
+
 function applySettingsView(data) {
+  applyRefreshSettings(data);
   $("publicUrl").value = data.publicUrl || "";
   $("xtreamUsername").value = data.xtreamUsername || "";
   $("xtreamPassword").placeholder = data.xtreamSet ? "пароль сохранён" : "пароль Xtream";
@@ -1460,6 +1503,28 @@ $("kidsScanBtn").addEventListener("click", async () => {
     toast("Проверка возрастных рейтингов запущена.");
   } catch (err) {
     toast(err.message || "Не удалось запустить проверку.");
+  }
+});
+
+["playlistRefreshHours", "epgRefreshHours", "catalogRefreshHours", "kinoFreshHours"].forEach((id) => {
+  $(id)?.addEventListener("change", syncRefreshSave);
+});
+$("refreshSave")?.addEventListener("click", async () => {
+  const hours = {
+    playlistRefreshHours: Number($("playlistRefreshHours").value),
+    epgRefreshHours: Number($("epgRefreshHours").value),
+    catalogRefreshHours: Number($("catalogRefreshHours").value),
+    kinoFreshHours: Number($("kinoFreshHours").value),
+  };
+  if ([hours.playlistRefreshHours, hours.epgRefreshHours, hours.catalogRefreshHours, hours.kinoFreshHours].some((value) => !refreshHourChoices.includes(value))) {
+    toast("Выберите интервал из списка.");
+    return;
+  }
+  try {
+    applyRefreshSettings(await api("/api/settings", { method: "POST", body: JSON.stringify(hours) }));
+    toast("Время обновления сохранено.");
+  } catch (err) {
+    toast(err.message || "Не удалось сохранить время обновления.");
   }
 });
 

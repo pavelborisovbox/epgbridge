@@ -13,6 +13,43 @@ import (
 	"time"
 )
 
+func TestRefreshHoursPersistAndRejectInvalid(t *testing.T) {
+	a := testApp()
+	a.cfg.DataDir = t.TempDir()
+	a.cfg.PlaylistRefreshEvery = 6 * time.Hour
+	a.cfg.EPGRefreshEvery = 12 * time.Hour
+	a.cfg.CatalogRefreshEvery = 12 * time.Hour
+	a.cfg.KinoFreshEvery = 12 * time.Hour
+
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"playlistRefreshHours":3,"epgRefreshHours":9,"catalogRefreshHours":24,"kinoFreshHours":6}`))
+	rec := httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save status = %d %s", rec.Code, rec.Body.String())
+	}
+	if a.currentConfig().PlaylistRefreshEvery != 3*time.Hour || a.currentConfig().EPGRefreshEvery != 9*time.Hour || a.currentConfig().CatalogRefreshEvery != 24*time.Hour || a.currentConfig().KinoFreshEvery != 6*time.Hour {
+		t.Fatalf("refresh = %s %s %s %s", a.currentConfig().PlaylistRefreshEvery, a.currentConfig().EPGRefreshEvery, a.currentConfig().CatalogRefreshEvery, a.currentConfig().KinoFreshEvery)
+	}
+
+	b := testApp()
+	b.cfg.DataDir = a.cfg.DataDir
+	b.cfg.PlaylistRefreshEvery = 6 * time.Hour
+	b.cfg.EPGRefreshEvery = 12 * time.Hour
+	b.cfg.CatalogRefreshEvery = 12 * time.Hour
+	b.cfg.KinoFreshEvery = 12 * time.Hour
+	b.loadLocalSettings()
+	if b.cfg.PlaylistRefreshEvery != 3*time.Hour || b.cfg.EPGRefreshEvery != 9*time.Hour || b.cfg.CatalogRefreshEvery != 24*time.Hour || b.cfg.KinoFreshEvery != 6*time.Hour {
+		t.Fatalf("reloaded refresh = %s %s %s %s", b.cfg.PlaylistRefreshEvery, b.cfg.EPGRefreshEvery, b.cfg.CatalogRefreshEvery, b.cfg.KinoFreshEvery)
+	}
+
+	bad := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"playlistRefreshHours":4}`))
+	badRec := httptest.NewRecorder()
+	a.handleSettingsAPI(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid hours status = %d", badRec.Code)
+	}
+}
+
 func TestSettingsAPIHidesSecrets(t *testing.T) {
 	a := testApp()
 	a.cfg.DataDir = t.TempDir()

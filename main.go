@@ -38,6 +38,7 @@ type config struct {
 	KinoExpiry           time.Time
 	KinoDisabled         bool
 	KinoAutoFresh        bool
+	KinoFreshEvery       time.Duration
 	XtreamUsername       string
 	XtreamPassword       string
 	KidsEnabled          bool
@@ -102,9 +103,11 @@ type app struct {
 	status   refreshStatus
 	secret   []byte
 
-	refreshMu sync.Mutex
-	epgMu     sync.Mutex
-	rebuildMu sync.Mutex
+	refreshMu     sync.Mutex
+	epgMu         sync.Mutex
+	rebuildMu     sync.Mutex
+	playlistReset chan struct{}
+	epgReset      chan struct{}
 
 	vodMu sync.RWMutex
 	cat   *catalog
@@ -164,6 +167,8 @@ func main() {
 		log.Printf("startup: %s", a.safeErr(err))
 	}
 
+	a.playlistReset = make(chan struct{}, 1)
+	a.epgReset = make(chan struct{}, 1)
 	go a.playlistLoop()
 	go a.epgLoop()
 
@@ -200,6 +205,7 @@ func loadConfig() (config, error) {
 		XtreamUsername:       envOr("XTREAM_USERNAME", "portal"),
 		XtreamPassword:       envOr("XTREAM_PASSWORD", "portal"),
 		CatalogRefreshEvery:  12 * time.Hour,
+		KinoFreshEvery:       12 * time.Hour,
 		UspehURL:             strings.TrimSpace(os.Getenv("USPEH_URL")),
 		UspehToken:           strings.TrimSpace(os.Getenv("USPEH_TOKEN")),
 		KinoURL:              strings.TrimSpace(os.Getenv("KINOPUB_URL")),
@@ -230,6 +236,13 @@ func loadConfig() (config, error) {
 		}
 		cfg.CatalogRefreshEvery = hours
 	}
+	if raw := strings.TrimSpace(os.Getenv("KINO_FRESH_REFRESH_HOURS")); raw != "" {
+		hours, err := time.ParseDuration(raw + "h")
+		if err != nil {
+			return cfg, fmt.Errorf("KINO_FRESH_REFRESH_HOURS: %w", err)
+		}
+		cfg.KinoFreshEvery = hours
+	}
 	applyHAOptions(&cfg)
 	if origin, err := normalizePublicURL(cfg.PublicURL); err == nil {
 		cfg.PublicURL = origin
@@ -252,6 +265,9 @@ func loadConfig() (config, error) {
 	}
 	if cfg.CatalogRefreshEvery <= 0 {
 		cfg.CatalogRefreshEvery = 12 * time.Hour
+	}
+	if cfg.KinoFreshEvery <= 0 {
+		cfg.KinoFreshEvery = 12 * time.Hour
 	}
 	return cfg, nil
 }
@@ -299,9 +315,115 @@ func (a *app) loadState() {
 		a.epgIndex = idx
 	}
 	a.status.Ready = fileExists(a.playlistOut()) || len(a.lib.Channels) > 0
-	a.status.PlaylistNext = time.Now().Add(a.cfg.PlaylistRefreshEvery)
-	a.status.EPGNext = time.Now().Add(a.cfg.EPGRefreshEvery)
+	a.status.PlaylistNext = nextRefreshAt(a.status.PlaylistOK, a.cfg.PlaylistRefreshEvery, time.Now())
+	a.status.EPGNext = nextRefreshAt(a.status.EPGOK, a.cfg.EPGRefreshEvery, time.Now())
 	a.syncLogoSourcesLocked()
+}
+
+func refreshDue(lastOK time.Time, every time.Duration, now time.Time) bool {
+	if lastOK.IsZero() || every <= 0 {
+		return true
+	}
+	return !now.Before(lastOK.Add(every))
+}
+
+func nextRefreshAt(lastOK time.Time, every time.Duration, now time.Time) time.Time {
+	if lastOK.IsZero() || every <= 0 || refreshDue(lastOK, every, now) {
+		return now
+	}
+	return lastOK.Add(every)
+}
+
+func (a *app) sourceCachesReady(kind string) bool {
+	a.mu.RLock()
+	sources := append([]Source(nil), a.sources.enabled(kind)...)
+	a.mu.RUnlock()
+	if len(sources) == 0 {
+		return false
+	}
+	for _, src := range sources {
+		path := a.playlistCache(src.ID)
+		if kind == sourceKindEPG {
+			path = a.epgCache(src.ID)
+		}
+		if !fileExists(path) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *app) playlistRefreshDue(now time.Time) bool {
+	a.mu.RLock()
+	channels := 0
+	if a.lib != nil {
+		channels = len(a.lib.Channels)
+	}
+	lastOK := a.status.PlaylistOK
+	every := a.cfg.PlaylistRefreshEvery
+	a.mu.RUnlock()
+	if channels == 0 || !fileExists(a.playlistOut()) || !a.sourceCachesReady(sourceKindPlaylist) {
+		return true
+	}
+	return refreshDue(lastOK, every, now)
+}
+
+func (a *app) epgRefreshDue(now time.Time) bool {
+	a.mu.RLock()
+	indexed := len(a.epgIndex.byID)
+	lastOK := a.status.EPGOK
+	every := a.cfg.EPGRefreshEvery
+	a.mu.RUnlock()
+	if !fileExists(a.epgOut()) || indexed == 0 || !a.sourceCachesReady(sourceKindEPG) {
+		return true
+	}
+	return refreshDue(lastOK, every, now)
+}
+
+func (a *app) outputDirty() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.status.OutputDirty
+}
+
+func (a *app) startupRefresh() {
+	now := time.Now()
+	if a.playlistRefreshDue(now) {
+		if err := a.refreshPlaylist(context.Background(), false); err != nil {
+			log.Printf("background playlist refresh: %s", a.safeErr(err))
+		}
+	} else {
+		log.Printf("using cached playlist")
+		if a.outputDirty() {
+			if err := a.rebuildPlaylist(); err != nil {
+				log.Printf("rebuild cached playlist: %s", a.safeErr(err))
+			}
+		}
+		a.mu.Lock()
+		a.status.PlaylistNext = nextRefreshAt(a.status.PlaylistOK, a.cfg.PlaylistRefreshEvery, time.Now())
+		a.mu.Unlock()
+	}
+	if a.epgRefreshDue(now) {
+		if err := a.refreshEPG(context.Background(), false); err != nil {
+			log.Printf("background epg refresh: %s", a.safeErr(err))
+		}
+	} else {
+		log.Printf("using cached epg")
+		if a.outputDirty() {
+			if err := a.rebuildEPGIfReady(); err != nil {
+				log.Printf("rebuild cached epg: %s", a.safeErr(err))
+			} else {
+				a.mu.Lock()
+				a.status.OutputDirty = false
+				a.saveStatusLocked()
+				a.mu.Unlock()
+			}
+		}
+		a.mu.Lock()
+		a.status.EPGNext = nextRefreshAt(a.status.EPGOK, a.cfg.EPGRefreshEvery, time.Now())
+		a.status.Ready = true
+		a.mu.Unlock()
+	}
 }
 
 func (a *app) seedSourcesFromEnv() {
@@ -378,14 +500,7 @@ func (a *app) bootstrap(ctx context.Context) error {
 		a.mu.Lock()
 		a.status.Ready = true
 		a.mu.Unlock()
-		go func() {
-			if err := a.refreshPlaylist(context.Background(), false); err != nil {
-				log.Printf("background playlist refresh: %s", a.safeErr(err))
-			}
-			if err := a.refreshEPG(context.Background(), false); err != nil {
-				log.Printf("background epg refresh: %s", a.safeErr(err))
-			}
-		}()
+		go a.startupRefresh()
 		return nil
 	}
 
@@ -399,22 +514,100 @@ func (a *app) bootstrap(ctx context.Context) error {
 }
 
 func (a *app) playlistLoop() {
-	t := time.NewTicker(a.cfg.PlaylistRefreshEvery)
-	defer t.Stop()
-	for range t.C {
-		if err := a.refreshPlaylist(context.Background(), true); err != nil {
-			log.Printf("playlist refresh failed: %s", a.safeErr(err))
+	for {
+		every := a.currentConfig().PlaylistRefreshEvery
+		if every <= 0 {
+			every = 6 * time.Hour
+		}
+		timer := time.NewTimer(every)
+		select {
+		case <-timer.C:
+			if err := a.refreshPlaylist(context.Background(), true); err != nil {
+				log.Printf("playlist refresh failed: %s", a.safeErr(err))
+			}
+		case <-a.playlistReset:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
 		}
 	}
 }
 
 func (a *app) epgLoop() {
-	t := time.NewTicker(a.cfg.EPGRefreshEvery)
-	defer t.Stop()
-	for range t.C {
-		if err := a.refreshEPG(context.Background(), true); err != nil {
-			log.Printf("epg refresh failed: %s", a.safeErr(err))
+	for {
+		every := a.currentConfig().EPGRefreshEvery
+		if every <= 0 {
+			every = 12 * time.Hour
 		}
+		timer := time.NewTimer(every)
+		select {
+		case <-timer.C:
+			if err := a.refreshEPG(context.Background(), true); err != nil {
+				log.Printf("epg refresh failed: %s", a.safeErr(err))
+			}
+		case <-a.epgReset:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		}
+	}
+}
+
+func (a *app) applyRefreshSchedule() {
+	cfg := a.currentConfig()
+	now := time.Now()
+	a.mu.Lock()
+	a.status.PlaylistNext = nextRefreshAt(a.status.PlaylistOK, cfg.PlaylistRefreshEvery, now)
+	a.status.EPGNext = nextRefreshAt(a.status.EPGOK, cfg.EPGRefreshEvery, now)
+	a.mu.Unlock()
+
+	a.vodMu.Lock()
+	if !a.vod.UpdatedAt.IsZero() {
+		a.vod.NextAt = a.vod.UpdatedAt.Add(cfg.CatalogRefreshEvery)
+	}
+	a.vodMu.Unlock()
+
+	a.cfgMu.RLock()
+	if a.uspeh != nil {
+		a.uspeh.mu.Lock()
+		a.uspeh.catalogEvery = cfg.CatalogRefreshEvery
+		a.uspeh.mu.Unlock()
+	}
+	if a.kino != nil {
+		a.kino.mu.Lock()
+		a.kino.catalogEvery = cfg.CatalogRefreshEvery
+		a.kino.freshEvery = cfg.KinoFreshEvery
+		if !a.kino.lastFull.IsZero() {
+			a.kino.nextFull = a.kino.lastFull.Add(cfg.CatalogRefreshEvery)
+		}
+		freshFrom := a.kino.lastFresh
+		if freshFrom.IsZero() {
+			freshFrom = a.kino.lastFull
+		}
+		if !freshFrom.IsZero() {
+			a.kino.nextVOD = freshFrom.Add(cfg.KinoFreshEvery)
+		}
+		a.kino.mu.Unlock()
+	}
+	a.cfgMu.RUnlock()
+
+	signalRefreshReset(a.playlistReset)
+	signalRefreshReset(a.epgReset)
+}
+
+func signalRefreshReset(ch chan struct{}) {
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
 	}
 }
 

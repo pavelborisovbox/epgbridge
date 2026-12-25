@@ -47,3 +47,16 @@
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+
+.input:focus,
+.input:focus-within,
+.select:focus,
+.select:focus-within,
+.select:open,
+.textarea:focus,
+.file-input:focus,
+.file-input:focus-within {
+  --input-color: color-mix(in oklab, var(--color-base-content) 42%, transparent);
+  outline: none;
+  box-shadow: none;
+}

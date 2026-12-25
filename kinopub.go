@@ -73,22 +73,27 @@ type kinoClient struct {
 	ctx          context.Context
 	stop         context.CancelFunc
 	catalogEvery time.Duration
+	freshEvery   time.Duration
 	cachePath    string
 	autoFresh    func() bool
 	persist      func(access, refresh string, expiry time.Time)
 
-	mu       sync.RWMutex
-	access   string
-	refresh  string
-	expiry   time.Time
-	data     kinoData
-	progress map[string]kinoState
-	updating bool
-	lastErr  string
-	nextVOD  time.Time
-	links    uspehLinks
-	shows    map[string]seriesDetails
-	device   kinoDeviceAuth
+	mu        sync.RWMutex
+	access    string
+	refresh   string
+	expiry    time.Time
+	data      kinoData
+	progress  map[string]kinoState
+	updating  bool
+	lastErr   string
+	nextVOD   time.Time
+	nextFull  time.Time
+	lastFull  time.Time
+	lastFresh time.Time
+	vodAt     time.Time
+	links     uspehLinks
+	shows     map[string]seriesDetails
+	device    kinoDeviceAuth
 }
 
 type kinoDeviceAuth struct {
@@ -340,6 +345,7 @@ func (a *app) configureKinoLocked() {
 		access: access, refresh: refresh, expiry: a.cfg.KinoExpiry,
 		ctx: ctx, stop: stop, data: cached, shows: shows,
 		catalogEvery: a.cfg.CatalogRefreshEvery,
+		freshEvery:   a.cfg.KinoFreshEvery,
 		cachePath:    filepath.Join(a.cfg.DataDir, "kinopub.json"),
 		autoFresh: func() bool {
 			a.cfgMu.RLock()
@@ -465,6 +471,20 @@ func (k *kinoClient) authView() map[string]any {
 	}
 }
 
+func (k *kinoClient) catalogInterval() time.Duration {
+	if k.catalogEvery > 0 {
+		return k.catalogEvery
+	}
+	return 12 * time.Hour
+}
+
+func (k *kinoClient) freshInterval() time.Duration {
+	if k.freshEvery > 0 {
+		return k.freshEvery
+	}
+	return 12 * time.Hour
+}
+
 func (k *kinoClient) refreshCatalog(force bool) {
 	k.mu.Lock()
 	if k.updating || k.ctx.Err() != nil {
@@ -473,7 +493,10 @@ func (k *kinoClient) refreshCatalog(force bool) {
 	}
 	k.updating = true
 	k.lastErr = ""
-	wantFresh := !force && k.autoFresh != nil && k.autoFresh() && time.Now().After(k.nextVOD)
+	now := time.Now()
+	hasCatalog := k.data.vod != nil && (len(k.data.vod.movies) > 0 || len(k.data.vod.series) > 0)
+	wantFull := force || !hasCatalog || k.nextFull.IsZero() || !now.Before(k.nextFull)
+	wantFresh := !wantFull && k.autoFresh != nil && k.autoFresh() && (k.nextVOD.IsZero() || !now.Before(k.nextVOD))
 	k.mu.Unlock()
 
 	next, chErr := k.channels()
@@ -487,16 +510,16 @@ func (k *kinoClient) refreshCatalog(force bool) {
 		err = chErr
 	}
 	if err == nil {
-		if topErr := k.refreshTop(force); topErr != nil {
+		if topErr := k.refreshTop(force || wantFull); topErr != nil {
 			log.Printf("kinopub: топ-подборки не обновлены: %s", topErr)
 			if errors.Is(topErr, errKinoAccess) {
 				err = topErr
 			}
 		}
 	}
-	if err == nil && (force || wantFresh) {
+	if err == nil && (wantFull || wantFresh) {
 		var v *kinoVOD
-		if force {
+		if wantFull {
 			v, err = k.videos()
 		} else {
 			v, err = k.syncFreshAll()
@@ -505,11 +528,19 @@ func (k *kinoClient) refreshCatalog(force bool) {
 			k.mu.Lock()
 			k.data.vod = v
 			k.shows = map[string]seriesDetails{}
-			k.nextVOD = time.Now().Add(kinoFreshEvery)
+			done := time.Now()
+			if wantFull {
+				k.lastFull = done
+				k.nextFull = done.Add(k.catalogInterval())
+				k.lastFresh = done
+			} else {
+				k.lastFresh = done
+			}
+			k.nextVOD = done.Add(k.freshInterval())
 			k.mu.Unlock()
 		}
 	}
-	if err == nil && chErr != nil && !force && !wantFresh {
+	if err == nil && chErr != nil && !wantFull && !wantFresh {
 		err = chErr
 	}
 	k.mu.Lock()
@@ -521,6 +552,10 @@ func (k *kinoClient) refreshCatalog(force bool) {
 			k.data = kinoData{}
 			k.shows = nil
 			k.nextVOD = time.Time{}
+			k.nextFull = time.Time{}
+			k.lastFull = time.Time{}
+			k.lastFresh = time.Time{}
+			k.vodAt = time.Time{}
 			k.links.clear()
 		}
 	}
@@ -615,6 +650,7 @@ type kinoCache struct {
 	Progress map[string]kinoState `json:"progress"`
 	Top      map[string][]string  `json:"top,omitempty"`
 	TopAt    time.Time            `json:"top_at,omitempty"`
+	VODAt    time.Time            `json:"vod_at,omitempty"`
 }
 
 func newKinoVOD() *kinoVOD {
@@ -628,9 +664,6 @@ const kinoTopLimit = 30
 
 // kinoTopEvery is how often KinoPub's fresh/popular top lists are re-fetched.
 const kinoTopEvery = 12 * time.Hour
-
-// kinoFreshEvery is how often the autoupdate checkbox pulls new titles into the catalog.
-const kinoFreshEvery = 12 * time.Hour
 
 func kinoParseRating(s string) float64 {
 	v, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
@@ -833,12 +866,27 @@ func (k *kinoClient) loadCache() {
 		v.topIDs = map[string][]string{}
 	}
 	v.rebuildCategories()
+	vodAt := cached.VODAt
+	if vodAt.IsZero() {
+		if info, err := os.Stat(k.cachePath); err == nil {
+			vodAt = info.ModTime()
+		}
+	}
 	k.mu.Lock()
 	k.data.vod = v
 	if cached.Progress != nil {
 		k.progress = cached.Progress
 	} else {
 		k.progress = map[string]kinoState{}
+	}
+	if len(v.movies) > 0 || len(v.series) > 0 {
+		k.vodAt = vodAt
+		k.lastFull = vodAt
+		k.lastFresh = vodAt
+		if !vodAt.IsZero() {
+			k.nextFull = vodAt.Add(k.catalogInterval())
+			k.nextVOD = vodAt.Add(k.freshInterval())
+		}
 	}
 	k.mu.Unlock()
 	log.Printf("kinopub: загружен кэш с диска (%d фильмов, %d сериалов)", len(v.movies), len(v.series))
@@ -863,6 +911,7 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 	}
 	k.data.vod = snap
 	k.progress = progCopy
+	vodAt := k.vodAt
 	k.mu.Unlock()
 
 	if k.cachePath == "" {
@@ -874,6 +923,7 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 		Progress: progCopy,
 		Top:      snap.topIDs,
 		TopAt:    snap.topAt,
+		VODAt:    vodAt,
 	})
 	if err != nil {
 		return
@@ -904,6 +954,9 @@ func (k *kinoClient) videos() (*kinoVOD, error) {
 			return nil, err
 		}
 	}
+	k.mu.Lock()
+	k.vodAt = time.Now()
+	k.mu.Unlock()
 	k.publishAndSave(v, progress)
 	return v.clone(), nil
 }
