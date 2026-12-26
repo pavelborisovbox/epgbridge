@@ -50,6 +50,9 @@ const (
 	ageCacheSchemaPrev   = "v2"
 	// maxTransientAgeErrors stops a scan when the age services keep failing.
 	maxTransientAgeErrors = 5
+	// ageScanRetryDelay is how long a deferred scan waits before trying again
+	// when no API pause time is known.
+	ageScanRetryDelay = 10 * time.Minute
 )
 
 type ageRatingEntry struct {
@@ -603,7 +606,7 @@ func (a *app) scheduleKidsResume(at time.Time) {
 	}
 	a.ageRatings.nextRunAt = at
 	a.ageRatings.resumeTimer = time.AfterFunc(delay, func() {
-		a.startKidsAgeScan()
+		a.startKidsAgeScanNow()
 	})
 	a.ageRatings.mu.Unlock()
 }
@@ -636,7 +639,18 @@ func (a *app) ageScanNeeded() bool {
 }
 
 func (a *app) startKidsAgeScan() bool {
+	return a.launchKidsAgeScan(false)
+}
+
+func (a *app) startKidsAgeScanNow() bool {
+	return a.launchKidsAgeScan(true)
+}
+
+func (a *app) launchKidsAgeScan(force bool) bool {
 	if a.ageRatings == nil || !a.ageScanNeeded() {
+		return false
+	}
+	if !force && a.kidsAgeScanDeferred() {
 		return false
 	}
 	a.ageRatings.mu.Lock()
@@ -656,6 +670,46 @@ func (a *app) startKidsAgeScan() bool {
 
 	go a.runKidsAgeScan(context.Background())
 	return true
+}
+
+// kidsAgeScanDeferred keeps a scheduled pause in place. A background retry may
+// start early only when new titles are still unchecked and some age API can run.
+func (a *app) kidsAgeScanDeferred() bool {
+	a.ageRatings.mu.RLock()
+	waiting := time.Now().Before(a.ageRatings.nextRunAt)
+	a.ageRatings.mu.RUnlock()
+	if !waiting {
+		return false
+	}
+	return !a.ageScanHasUnchecked() || !a.ageProviderReady()
+}
+
+func (a *app) ageScanHasUnchecked() bool {
+	for _, cand := range a.ageScanCandidates() {
+		entry, ok := a.ageRatings.get(cand.Key)
+		if !ok || (entry.Status != ageStatusOK && entry.Status != ageStatusUnknown) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) ageProviderReady() bool {
+	cfg := a.currentConfig()
+	now := time.Now()
+	a.ageRatings.mu.RLock()
+	tmdbUntil, kpUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.kpPaused, a.ageRatings.omdbPaused
+	a.ageRatings.mu.RUnlock()
+	if strings.TrimSpace(cfg.TMDBAPIKey) != "" && !now.Before(tmdbUntil) {
+		return true
+	}
+	if strings.TrimSpace(cfg.KinopoiskAPIKey) != "" && !now.Before(kpUntil) {
+		return true
+	}
+	if strings.TrimSpace(cfg.IMDbAPIKey) != "" && !now.Before(omdbUntil) {
+		return true
+	}
+	return false
 }
 
 func tmdbRequestAuth(rawURL, key string) (string, map[string]string) {
@@ -934,6 +988,7 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 
 		if transientErrs >= maxTransientAgeErrors {
 			a.ageRatings.setError("сервисы возрастов не отвечают, проверка остановлена; запустите её позже")
+			a.scheduleKidsResume(time.Now().Add(ageScanRetryDelay))
 			return
 		}
 		if kpAnswered {
@@ -971,9 +1026,10 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 				nextAt = pair.until
 			}
 		}
-		if !nextAt.IsZero() {
-			a.scheduleKidsResume(nextAt)
+		if nextAt.IsZero() {
+			nextAt = time.Now().Add(ageScanRetryDelay)
 		}
+		a.scheduleKidsResume(nextAt)
 	}
 	log.Printf("kids age scan finished: %d candidates", len(cands))
 }
@@ -983,7 +1039,7 @@ func (a *app) handleKidsAPI(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, a.kidsStatus())
 	case http.MethodPost:
-		a.startKidsAgeScan()
+		a.startKidsAgeScanNow()
 		writeJSON(w, http.StatusOK, a.kidsStatus())
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

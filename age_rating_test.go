@@ -94,6 +94,12 @@ func TestAgeScanStopsOnRepeatedServerErrors(t *testing.T) {
 	if lastErr == "" {
 		t.Fatalf("lastError should explain the stop")
 	}
+	a.ageRatings.mu.RLock()
+	next := a.ageRatings.nextRunAt
+	a.ageRatings.mu.RUnlock()
+	if next.IsZero() || !next.After(time.Now()) {
+		t.Fatalf("next run = %v, want a later retry", next)
+	}
 }
 
 func TestAgeScanRejectedKeyStopsWithMessage(t *testing.T) {
@@ -436,4 +442,81 @@ func TestAgeCacheMarksLegacyKinopoiskAsRussian(t *testing.T) {
 	if !ok || !ageIsRussian(kp) || kp.Age != 12 {
 		t.Fatalf("kinopoisk entry = %+v ok=%v", kp, ok)
 	}
+}
+
+func TestAgeScanBackgroundStartKeepsScheduledPause(t *testing.T) {
+	a := testAgeScanApp(t, "http://127.0.0.1:1", 2)
+	a.cfg.PortalDisabled = true
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	for _, key := range []string{"movie:1", "movie:2"} {
+		a.ageRatings.set(key, ageRatingEntry{Age: 6, Source: "omdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+	}
+	next := time.Now().Add(time.Hour)
+	a.scheduleKidsResume(next)
+
+	if a.startKidsAgeScan() {
+		t.Fatal("background start ignored the scheduled pause")
+	}
+	a.ageRatings.mu.RLock()
+	running := a.ageRatings.running
+	kept := a.ageRatings.nextRunAt
+	a.ageRatings.mu.RUnlock()
+	if running {
+		t.Fatal("age scan started during the pause")
+	}
+	if kept.Before(next.Add(-time.Second)) || kept.After(next.Add(time.Second)) {
+		t.Fatalf("next run = %v, want %v", kept, next)
+	}
+}
+
+func TestAgeScanBackgroundStartChecksNewTitlesDuringPause(t *testing.T) {
+	omdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"Response": "True", "Rated": "G"})
+	}))
+	defer omdbSrv.Close()
+
+	a := testAgeScanApp(t, omdbSrv.URL, 2)
+	a.cfg.PortalDisabled = true
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 99, Source: "none", Status: ageStatusUnknown, CheckedAt: time.Now()})
+	a.scheduleKidsResume(time.Now().Add(time.Hour))
+
+	if !a.startKidsAgeScan() {
+		t.Fatal("new unchecked title should start the scan")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		a.ageRatings.mu.RLock()
+		running := a.ageRatings.running
+		a.ageRatings.mu.RUnlock()
+		if !running {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	entry, ok := a.ageRatings.get("movie:2")
+	if !ok || entry.Status != ageStatusOK || entry.Age != 0 {
+		t.Fatalf("movie:2 = %+v ok=%v, want OMDb rating", entry, ok)
+	}
+}
+
+func TestAgeScanManualStartIgnoresScheduledPause(t *testing.T) {
+	omdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"Response": "True", "Rated": "PG"})
+	}))
+	defer omdbSrv.Close()
+
+	a := testAgeScanApp(t, omdbSrv.URL, 1)
+	a.cfg.PortalDisabled = true
+	a.scheduleKidsResume(time.Now().Add(time.Hour))
+	if !a.startKidsAgeScanNow() {
+		t.Fatal("manual start should run during a scheduled pause")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := a.ageRatings.get("movie:1"); ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("manual scan did not store a rating")
 }
