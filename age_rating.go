@@ -46,7 +46,8 @@ const (
 	// ageCacheSchemaKey marks the cache format. Entries written by older builds
 	// stored API failures as "unknown" and are dropped once on load.
 	ageCacheSchemaKey    = "_schema"
-	ageCacheSchemaStatus = "v2"
+	ageCacheSchemaStatus = "v3"
+	ageCacheSchemaPrev   = "v2"
 	// maxTransientAgeErrors stops a scan when the age services keep failing.
 	maxTransientAgeErrors = 5
 )
@@ -54,8 +55,38 @@ const (
 type ageRatingEntry struct {
 	Age       int       `json:"age"`
 	Source    string    `json:"source,omitempty"`
+	Country   string    `json:"country,omitempty"`
+	Russian   bool      `json:"russian,omitempty"`
+	RUChecked bool      `json:"ruChecked,omitempty"`
 	Status    string    `json:"status"`
 	CheckedAt time.Time `json:"checkedAt"`
+}
+
+func ageIsRussian(entry ageRatingEntry) bool {
+	if entry.Status != ageStatusOK {
+		return false
+	}
+	if entry.Russian || strings.EqualFold(entry.Country, "RU") {
+		return true
+	}
+	// Старые записи Кинопоиска без страны хранят российский возрастной порог.
+	return entry.Source == "kinopoisk" && entry.Country == ""
+}
+
+func ageNeedsRussian(entry ageRatingEntry, ok bool, kinopoiskKey bool) bool {
+	if ok && ageIsRussian(entry) {
+		return false
+	}
+	if ok && entry.RUChecked {
+		return false
+	}
+	if !ok {
+		return true
+	}
+	if kinopoiskKey {
+		return true
+	}
+	return entry.Source == "tmdb" && entry.Country == ""
 }
 
 type ageRatingCandidate struct {
@@ -104,15 +135,32 @@ func (s *ageRatingStore) load() {
 		}
 	}
 	if m[ageCacheSchemaKey].Status != ageCacheSchemaStatus {
-		dropped := 0
-		for key, entry := range m {
-			if entry.Status == ageStatusUnknown {
-				delete(m, key)
-				dropped++
+		if m[ageCacheSchemaKey].Status != ageCacheSchemaPrev {
+			dropped := 0
+			for key, entry := range m {
+				if entry.Status == ageStatusUnknown {
+					delete(m, key)
+					dropped++
+				}
+			}
+			if dropped > 0 {
+				log.Printf("age ratings: dropped %d unverified entries from older cache, they will be checked again", dropped)
 			}
 		}
-		if dropped > 0 {
-			log.Printf("age ratings: dropped %d unverified entries from older cache, they will be checked again", dropped)
+		marked := 0
+		for key, entry := range m {
+			if key == ageCacheSchemaKey {
+				continue
+			}
+			if entry.Source == "kinopoisk" && entry.Status == ageStatusOK && !entry.Russian {
+				entry.Russian = true
+				entry.Country = "RU"
+				m[key] = entry
+				marked++
+			}
+		}
+		if marked > 0 {
+			log.Printf("age ratings: marked %d Kinopoisk ratings as Russian", marked)
 		}
 		m[ageCacheSchemaKey] = ageRatingEntry{Status: ageCacheSchemaStatus, CheckedAt: time.Now()}
 		s.mu.Lock()
@@ -228,68 +276,102 @@ func splitSearchTitles(name string) []string {
 	return out
 }
 
-func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (int, bool, error) {
+func (a *app) waitAgePace(ctx context.Context) error {
+	if a.agePace <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(a.agePace)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func kinopoiskTitleMatch(candName, nameRu, nameEn string) bool {
+	want := map[string]bool{}
+	for _, title := range splitSearchTitles(candName) {
+		if key := normalizeTMDBTitle(title); key != "" {
+			want[key] = true
+		}
+	}
+	for _, got := range []string{nameRu, nameEn} {
+		if key := normalizeTMDBTitle(got); key != "" && want[key] {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (int, bool, bool, error) {
 	cfg := a.currentConfig()
 	if strings.TrimSpace(cfg.KinopoiskAPIKey) == "" {
-		return 0, false, nil
+		return 0, false, false, nil
 	}
 	kpID := strings.TrimSpace(cand.KinopoiskID)
+	base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
 	if kpID == "" {
-		// Search by title + year (use first Russian part if "RU / EN")
 		titles := splitSearchTitles(cand.Name)
 		query := cand.Name
 		if len(titles) > 0 {
 			query = titles[0]
 		}
-		base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
 		q := url.Values{}
 		q.Set("keyword", query)
 		q.Set("page", "1")
 		var searchResp struct {
 			Films []struct {
 				FilmID int    `json:"filmId"`
+				NameRu string `json:"nameRu"`
+				NameEn string `json:"nameEn"`
 				Year   string `json:"year"`
 			} `json:"films"`
+		}
+		if err := a.waitAgePace(ctx); err != nil {
+			return 0, false, false, err
 		}
 		if err := a.ageHTTPGet(ctx, base+"/api/v2.1/films/search-by-keyword?"+q.Encode(), map[string]string{
 			"X-API-KEY": cfg.KinopoiskAPIKey,
 		}, &searchResp); err != nil {
-			return 0, false, err
+			return 0, false, false, err
 		}
+		matched := make([]string, 0, 1)
 		for _, f := range searchResp.Films {
-			if f.FilmID <= 0 {
+			if f.FilmID <= 0 || !kinopoiskTitleMatch(cand.Name, f.NameRu, f.NameEn) {
 				continue
 			}
-			if cand.Year == "" || f.Year == cand.Year {
-				kpID = strconv.Itoa(f.FilmID)
-				break
+			if cand.Year != "" && f.Year != cand.Year {
+				continue
 			}
+			matched = append(matched, strconv.Itoa(f.FilmID))
 		}
-		if kpID == "" && len(searchResp.Films) > 0 && searchResp.Films[0].FilmID > 0 {
-			kpID = strconv.Itoa(searchResp.Films[0].FilmID)
+		if len(matched) != 1 {
+			return 0, false, false, nil
 		}
-		if kpID == "" {
-			return 0, false, nil
-		}
+		kpID = matched[0]
 	}
 
-	base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
 	var film struct {
 		RatingAgeLimits string `json:"ratingAgeLimits"`
 		RatingMpaa      string `json:"ratingMpaa"`
 	}
+	if err := a.waitAgePace(ctx); err != nil {
+		return 0, false, false, err
+	}
 	if err := a.ageHTTPGet(ctx, base+"/api/v2.2/films/"+url.PathEscape(kpID), map[string]string{
 		"X-API-KEY": cfg.KinopoiskAPIKey,
 	}, &film); err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	if age, ok := parseKinopoiskAgeLimit(film.RatingAgeLimits); ok {
-		return age, true, nil
+		return age, true, true, nil
 	}
 	if age, ok := parseMPAAAge(film.RatingMpaa); ok {
-		return age, true, nil
+		return age, false, true, nil
 	}
-	return 0, false, nil
+	return 0, false, false, nil
 }
 
 func (a *app) lookupOMDbAge(ctx context.Context, cand ageRatingCandidate) (int, bool, error) {
@@ -374,6 +456,25 @@ func (a *app) ageHTTPGet(ctx context.Context, rawURL string, headers map[string]
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+func (a *app) ageScanCandidates() []ageRatingCandidate {
+	out := a.kidsCandidates()
+	seen := make(map[string]bool, len(out))
+	for _, cand := range out {
+		seen[cand.Key] = true
+	}
+	for _, cand := range a.tmdbCandidates() {
+		if cand.Key == "" || seen[cand.Key] {
+			continue
+		}
+		seen[cand.Key] = true
+		out = append(out, ageRatingCandidate{
+			Key: cand.Key, Name: cand.Name, Year: cand.Year,
+			KinopoiskID: cand.KinopoiskID, IMDbID: cand.IMDbID, IsSeries: cand.Series,
+		})
+	}
+	return out
+}
+
 func (a *app) kidsCandidates() []ageRatingCandidate {
 	kino := a.kinoSource().snapshot().vod
 	if kino == nil {
@@ -410,6 +511,8 @@ func (a *app) kidsStatus() map[string]any {
 	cands := a.kidsCandidates()
 	maxAge := normalizeKidsMaxAge(a.currentConfig().KidsMaxAge)
 	checked, passed, pending := 0, 0, 0
+	russian, temporary, waitingRussian := 0, 0, 0
+	kpKey := strings.TrimSpace(a.currentConfig().KinopoiskAPIKey) != ""
 	running := false
 	currentTitle := ""
 	scanPos, scanTotal := 0, 0
@@ -431,13 +534,22 @@ func (a *app) kidsStatus() map[string]any {
 		}
 		lastErr = a.ageRatings.lastError
 		for _, c := range cands {
-			if e, ok := a.ageRatings.entries[c.Key]; ok {
+			e, ok := a.ageRatings.entries[c.Key]
+			if ok {
 				checked++
 				if e.Status == ageStatusOK && e.Age <= maxAge {
 					passed++
 				}
+				if ageIsRussian(e) {
+					russian++
+				} else if e.Status == ageStatusOK {
+					temporary++
+				}
 			} else {
 				pending++
+			}
+			if ageNeedsRussian(e, ok, kpKey) {
+				waitingRussian++
 			}
 		}
 		a.ageRatings.mu.RUnlock()
@@ -452,25 +564,28 @@ func (a *app) kidsStatus() map[string]any {
 		state = "paused"
 	case lastErr != "":
 		state = "error"
-	case len(cands) > 0 && pending == 0:
+	case len(cands) > 0 && pending == 0 && waitingRussian == 0:
 		state = "done"
 	}
 	return map[string]any{
-		"candidates":   len(cands),
-		"checked":      checked,
-		"passed":       passed,
-		"pending":      pending,
-		"running":      running,
-		"state":        state,
-		"currentTitle": currentTitle,
-		"scanPos":      scanPos,
-		"scanTotal":    scanTotal,
-		"nextRunAt":    nextRunAt,
-		"kpPaused":     kpPaused,
-		"omdbPaused":   omdbPaused,
-		"tmdbPaused":   tmdbPaused,
-		"lastError":    lastErr,
-		"maxAge":       maxAge,
+		"candidates":     len(cands),
+		"checked":        checked,
+		"passed":         passed,
+		"pending":        pending,
+		"russian":        russian,
+		"temporary":      temporary,
+		"waitingRussian": waitingRussian,
+		"running":        running,
+		"state":          state,
+		"currentTitle":   currentTitle,
+		"scanPos":        scanPos,
+		"scanTotal":      scanTotal,
+		"nextRunAt":      nextRunAt,
+		"kpPaused":       kpPaused,
+		"omdbPaused":     omdbPaused,
+		"tmdbPaused":     tmdbPaused,
+		"lastError":      lastErr,
+		"maxAge":         maxAge,
 	}
 }
 
@@ -493,8 +608,35 @@ func (a *app) scheduleKidsResume(at time.Time) {
 	a.ageRatings.mu.Unlock()
 }
 
-func (a *app) startKidsAgeScan() bool {
+func (a *app) markRUChecked(key string) {
+	entry, ok := a.ageRatings.get(key)
+	if !ok || entry.RUChecked {
+		return
+	}
+	entry.RUChecked = true
+	a.ageRatings.set(key, entry)
+}
+
+func (a *app) ageScanNeeded() bool {
 	if a.ageRatings == nil {
+		return false
+	}
+	cfg := a.currentConfig()
+	if strings.TrimSpace(cfg.TMDBAPIKey) == "" && strings.TrimSpace(cfg.KinopoiskAPIKey) == "" && strings.TrimSpace(cfg.IMDbAPIKey) == "" {
+		return false
+	}
+	kpKey := strings.TrimSpace(cfg.KinopoiskAPIKey) != ""
+	for _, cand := range a.ageScanCandidates() {
+		entry, ok := a.ageRatings.get(cand.Key)
+		if !ok || ageNeedsRussian(entry, true, kpKey) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) startKidsAgeScan() bool {
+	if a.ageRatings == nil || !a.ageScanNeeded() {
 		return false
 	}
 	a.ageRatings.mu.Lock()
@@ -536,11 +678,11 @@ func parseTMDBCertification(raw string) (int, bool) {
 	return parseMPAAAge(raw)
 }
 
-func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, bool, error) {
+func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, string, bool, error) {
 	cfg := a.currentConfig()
 	key := strings.TrimSpace(cfg.TMDBAPIKey)
 	if key == "" {
-		return 0, false, nil
+		return 0, "", false, nil
 	}
 	base := strings.TrimRight(firstNonEmpty(cfg.TMDBBaseURL, defaultTMDBAgeBaseURL), "/")
 
@@ -561,7 +703,7 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 			} `json:"tv_results"`
 		}
 		if err := a.ageHTTPGet(ctx, u, headers, &findResp); err != nil {
-			return 0, false, err
+			return 0, "", false, err
 		}
 		if cand.IsSeries && len(findResp.TVResults) > 0 {
 			tmdbID = findResp.TVResults[0].ID
@@ -593,7 +735,7 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 				} `json:"results"`
 			}
 			if err := a.ageHTTPGet(ctx, u, headers, &searchResp); err != nil {
-				return 0, false, err
+				return 0, "", false, err
 			}
 			if len(searchResp.Results) > 0 {
 				tmdbID = searchResp.Results[0].ID
@@ -602,68 +744,9 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 		}
 	}
 	if tmdbID == 0 {
-		return 0, false, nil
+		return 0, "", false, nil
 	}
-
-	if cand.IsSeries {
-		u, headers := tmdbRequestAuth(fmt.Sprintf("%s/tv/%d/content_ratings", base, tmdbID), key)
-		var resp struct {
-			Results []struct {
-				ISO    string `json:"iso_3166_1"`
-				Rating string `json:"rating"`
-			} `json:"results"`
-		}
-		if err := a.ageHTTPGet(ctx, u, headers, &resp); err != nil {
-			return 0, false, err
-		}
-		for _, want := range []string{"RU", "US"} {
-			for _, r := range resp.Results {
-				if strings.EqualFold(r.ISO, want) {
-					if age, ok := parseTMDBCertification(r.Rating); ok {
-						return age, true, nil
-					}
-				}
-			}
-		}
-		for _, r := range resp.Results {
-			if age, ok := parseTMDBCertification(r.Rating); ok {
-				return age, true, nil
-			}
-		}
-		return 0, false, nil
-	}
-
-	u, headers := tmdbRequestAuth(fmt.Sprintf("%s/movie/%d/release_dates", base, tmdbID), key)
-	var resp struct {
-		Results []struct {
-			ISO          string `json:"iso_3166_1"`
-			ReleaseDates []struct {
-				Certification string `json:"certification"`
-			} `json:"release_dates"`
-		} `json:"results"`
-	}
-	if err := a.ageHTTPGet(ctx, u, headers, &resp); err != nil {
-		return 0, false, err
-	}
-	for _, want := range []string{"RU", "US"} {
-		for _, r := range resp.Results {
-			if strings.EqualFold(r.ISO, want) {
-				for _, rd := range r.ReleaseDates {
-					if age, ok := parseTMDBCertification(rd.Certification); ok {
-						return age, true, nil
-					}
-				}
-			}
-		}
-	}
-	for _, r := range resp.Results {
-		for _, rd := range r.ReleaseDates {
-			if age, ok := parseTMDBCertification(rd.Certification); ok {
-				return age, true, nil
-			}
-		}
-	}
-	return 0, false, nil
+	return a.fetchTMDBCertification(ctx, tmdbID, cand.IsSeries)
 }
 
 func (a *app) runKidsAgeScan(ctx context.Context) {
@@ -677,7 +760,13 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		a.ageRatings.mu.Unlock()
 	}()
 
-	cands := a.kidsCandidates()
+	if k := a.kinoSource(); k != nil && k.ctx != nil {
+		if err := k.fillExternalIDs(); err != nil && !errors.Is(err, errKinoBusy) {
+			log.Printf("age ratings: id КиноПаб не дописаны: %s", safeError(err))
+		}
+	}
+
+	cands := a.ageScanCandidates()
 	a.ageRatings.mu.Lock()
 	a.ageRatings.scanPos = 0
 	a.ageRatings.scanTotal = len(cands)
@@ -693,8 +782,12 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		a.ageRatings.mu.Lock()
 		a.ageRatings.scanPos = i + 1
 		a.ageRatings.mu.Unlock()
-		if _, ok := a.ageRatings.get(cand.Key); ok {
-			continue
+		cfgNow := a.currentConfig()
+		kpConfigured := strings.TrimSpace(cfgNow.KinopoiskAPIKey) != ""
+		if entry, ok := a.ageRatings.get(cand.Key); ok && !ageNeedsRussian(entry, true, kpConfigured) && entry.Status != "" {
+			if entry.Status == ageStatusOK || entry.Status == ageStatusUnknown {
+				continue
+			}
 		}
 		now := time.Now()
 		cfg := a.currentConfig()
@@ -746,14 +839,19 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		// error and without a rating. Otherwise the title stays pending and is checked
 		// again later, instead of being cached as "unknown".
 		clean := true
-		tmdbDone := a.tmdbIDs != nil && a.tmdbIDs.ageChecked(cand.Key)
+		kpAnswered := false
+		current, hasCurrent := a.ageRatings.get(cand.Key)
+		needTMDBCountry := hasCurrent && current.Source == "tmdb" && current.Country == "" && current.Status == ageStatusOK
+		tmdbDone := a.tmdbIDs != nil && a.tmdbIDs.ageChecked(cand.Key) && !needTMDBCountry
 		if canTMDB && !tmdbDone {
-			age, ok, err := a.lookupTMDBAge(ctx, cand)
+			age, country, ok, err := a.lookupTMDBAge(ctx, cand)
 			switch {
 			case err == nil && ok:
-				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "tmdb", Status: ageStatusOK, CheckedAt: time.Now()})
+				a.storeTMDBAge(cand.Key, age, country)
 				transientErrs = 0
-				continue
+				if strings.EqualFold(country, "RU") {
+					continue
+				}
 			case errors.Is(err, errAgeRateLimit):
 				a.ageRatings.mu.Lock()
 				a.ageRatings.tmdbPaused = time.Now().Add(time.Minute)
@@ -763,6 +861,8 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 				tmdbRejected = true
 				clean = false
 				a.ageRatings.setError("TMDB отклонил ключ API, проверьте его в настройках")
+			case err != nil && isHTTPStatus(err, http.StatusNotFound):
+				// Нет карточки TMDB: российский рейтинг ещё можно взять с Кинопоиска.
 			case err != nil:
 				clean = false
 				transientErrs++
@@ -771,13 +871,25 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 			clean = false
 		}
 
+		if current, ok := a.ageRatings.get(cand.Key); ok && ageIsRussian(current) {
+			continue
+		}
+
 		if canKP {
-			age, ok, err := a.lookupKinopoiskAge(ctx, cand)
+			age, russian, ok, err := a.lookupKinopoiskAge(ctx, cand)
 			switch {
-			case err == nil && ok:
-				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+			case err == nil && ok && russian:
+				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "kinopoisk", Country: "RU", Russian: true, RUChecked: true, Status: ageStatusOK, CheckedAt: time.Now()})
 				transientErrs = 0
 				continue
+			case err == nil:
+				kpAnswered = true
+				if ok {
+					if cur, exists := a.ageRatings.get(cand.Key); !exists || cur.Status != ageStatusOK {
+						a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "kinopoisk", Country: "MPAA", Status: ageStatusOK, CheckedAt: time.Now()})
+					}
+				}
+				transientErrs = 0
 			case errors.Is(err, errAgeRateLimit):
 				a.ageRatings.mu.Lock()
 				a.ageRatings.kpPaused = time.Now().Add(12 * time.Hour)
@@ -795,13 +907,12 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 			clean = false
 		}
 
-		if canOMDb {
+		if cur, exists := a.ageRatings.get(cand.Key); canOMDb && (!exists || cur.Status != ageStatusOK) {
 			age, ok, err := a.lookupOMDbAge(ctx, cand)
 			switch {
 			case err == nil && ok:
-				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "omdb", Status: ageStatusOK, CheckedAt: time.Now()})
+				a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "omdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
 				transientErrs = 0
-				continue
 			case errors.Is(err, errAgeRateLimit):
 				a.ageRatings.mu.Lock()
 				a.ageRatings.omdbPaused = time.Now().Add(12 * time.Hour)
@@ -815,16 +926,27 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 				clean = false
 				transientErrs++
 			}
-		} else if omdbKey {
-			clean = false
+		} else if omdbKey && !canOMDb {
+			if cur, exists := a.ageRatings.get(cand.Key); !exists || cur.Status != ageStatusOK {
+				clean = false
+			}
 		}
 
 		if transientErrs >= maxTransientAgeErrors {
 			a.ageRatings.setError("сервисы возрастов не отвечают, проверка остановлена; запустите её позже")
 			return
 		}
-		if clean {
-			a.ageRatings.set(cand.Key, ageRatingEntry{Age: 99, Source: "none", Status: ageStatusUnknown, CheckedAt: time.Now()})
+		if kpAnswered {
+			a.markRUChecked(cand.Key)
+		}
+		if cur, exists := a.ageRatings.get(cand.Key); exists && cur.Status == ageStatusOK {
+			if kpKey && !kpAnswered && !ageIsRussian(cur) {
+				hadDeferred = true
+			}
+			continue
+		}
+		if clean && (!kpKey || kpAnswered) {
+			a.ageRatings.set(cand.Key, ageRatingEntry{Age: 99, Source: "none", RUChecked: kpAnswered || !kpKey, Status: ageStatusUnknown, CheckedAt: time.Now()})
 			transientErrs = 0
 		} else {
 			hadDeferred = true

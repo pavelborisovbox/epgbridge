@@ -116,6 +116,8 @@ type app struct {
 
 	posterMu sync.Mutex
 	posters  *posterCache
+
+	agePace time.Duration
 }
 
 func main() {
@@ -134,7 +136,8 @@ func main() {
 	}
 
 	a := &app{
-		cfg: cfg,
+		cfg:     cfg,
+		agePace: 250 * time.Millisecond,
 		client: &http.Client{
 			Timeout: 10 * time.Minute,
 			Transport: &http.Transport{

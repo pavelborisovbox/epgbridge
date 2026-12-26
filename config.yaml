@@ -1,5 +1,5 @@
 name: epgbridge
-version: "1.4.11"
+version: "1.4.12"
 slug: epgbridge
 description: "Гид, плейлист и видеотека VPortal для Lume"
 arch:

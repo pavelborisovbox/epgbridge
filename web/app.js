@@ -1553,6 +1553,9 @@ function renderKidsStatus(st) {
     parts.push(`Проверено: ${checked} / ${total} (${pct}%)`);
   }
   parts.push(`подходит (до ${st.maxAge}+): ${st.passed || 0}`);
+  parts.push(`российских: ${st.russian || 0}`);
+  if (st.temporary) parts.push(`временных: ${st.temporary}`);
+  if (st.waitingRussian) parts.push(`ждут российский рейтинг: ${st.waitingRussian}`);
   if (st.running) {
     parts.push(st.currentTitle ? `идёт проверка: ${st.currentTitle}` : "идёт проверка…");
   } else if (st.state === "paused" && st.nextRunAt) {

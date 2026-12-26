@@ -481,6 +481,9 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	if payload.TMDBAPIKey != "" || payload.ClearTMDB || payload.KinopoiskAPIKey != "" {
 		a.kickTMDBMatch()
 	}
+	if payload.TMDBAPIKey != "" || payload.KinopoiskAPIKey != "" || payload.IMDbAPIKey != "" {
+		a.startKidsAgeScan()
+	}
 	if portalChanged && next.portalActive() && a.client != nil {
 		go func() {
 			if err := a.refreshCatalog(context.Background()); err != nil {

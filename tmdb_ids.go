@@ -199,10 +199,12 @@ func (a *app) startTMDBMatcher() {
 
 func (a *app) tmdbMatchLoop() {
 	a.runTMDBMatch(context.Background())
+	a.startKidsAgeScan()
 	ticker := time.NewTicker(2 * time.Minute)
 	defer ticker.Stop()
 	for range ticker.C {
 		a.runTMDBMatch(context.Background())
+		a.startKidsAgeScan()
 	}
 }
 
@@ -501,11 +503,11 @@ func (a *app) storeTMDBEntry(key string, entry tmdbIDEntry) {
 
 func (a *app) saveTMDBAge(ctx context.Context, cand tmdbCandidate, tmdbID int) error {
 	if a.ageRatings != nil {
-		if entry, ok := a.ageRatings.get(cand.Key); ok && entry.Status == ageStatusOK {
+		if entry, ok := a.ageRatings.get(cand.Key); ok && ageIsRussian(entry) {
 			return nil
 		}
 	}
-	age, ok, err := a.fetchTMDBCertification(ctx, tmdbID, cand.Series)
+	age, country, ok, err := a.fetchTMDBCertification(ctx, tmdbID, cand.Series)
 	if err != nil {
 		if isHTTPStatus(err, http.StatusNotFound) {
 			return nil
@@ -515,8 +517,33 @@ func (a *app) saveTMDBAge(ctx context.Context, cand tmdbCandidate, tmdbID int) e
 	if !ok || a.ageRatings == nil {
 		return nil
 	}
-	a.ageRatings.set(cand.Key, ageRatingEntry{Age: age, Source: "tmdb", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.storeTMDBAge(cand.Key, age, country)
 	return nil
+}
+
+func (a *app) storeTMDBAge(key string, age int, country string) {
+	if a.ageRatings == nil {
+		return
+	}
+	country = strings.ToUpper(strings.TrimSpace(country))
+	next := ageRatingEntry{
+		Age: age, Source: "tmdb", Country: country, Russian: country == "RU",
+		Status: ageStatusOK, CheckedAt: time.Now(),
+	}
+	if cur, ok := a.ageRatings.get(key); ok {
+		if ageIsRussian(cur) {
+			return
+		}
+		if cur.Status == ageStatusOK && !next.Russian {
+			if cur.Source == "tmdb" && cur.Country == "" {
+				cur.Country = country
+				a.ageRatings.set(key, cur)
+			}
+			return
+		}
+		next.RUChecked = cur.RUChecked
+	}
+	a.ageRatings.set(key, next)
 }
 
 func (a *app) findTMDBByIMDb(ctx context.Context, imdbID string, series bool) (int, string, error) {
@@ -702,11 +729,37 @@ func (a *app) confirmTMDBTitle(ctx context.Context, cand tmdbCandidate, id int) 
 	return false, nil
 }
 
-func (a *app) fetchTMDBCertification(ctx context.Context, tmdbID int, series bool) (int, bool, error) {
+func pickTMDBCertification(rows []tmdbCertRow) (int, string, bool) {
+	pick := func(want string) (int, string, bool) {
+		for _, row := range rows {
+			if want != "" && !strings.EqualFold(row.Country, want) {
+				continue
+			}
+			if age, ok := parseTMDBCertification(row.Rating); ok {
+				return age, strings.ToUpper(row.Country), true
+			}
+		}
+		return 0, "", false
+	}
+	if age, country, ok := pick("RU"); ok {
+		return age, country, true
+	}
+	if age, country, ok := pick("US"); ok {
+		return age, country, true
+	}
+	return pick("")
+}
+
+type tmdbCertRow struct {
+	Country string
+	Rating  string
+}
+
+func (a *app) fetchTMDBCertification(ctx context.Context, tmdbID int, series bool) (int, string, bool, error) {
 	cfg := a.currentConfig()
 	key := strings.TrimSpace(cfg.TMDBAPIKey)
 	if key == "" || tmdbID <= 0 {
-		return 0, false, nil
+		return 0, "", false, nil
 	}
 	base := strings.TrimRight(firstNonEmpty(cfg.TMDBBaseURL, defaultTMDBAgeBaseURL), "/")
 	if series {
@@ -718,23 +771,14 @@ func (a *app) fetchTMDBCertification(ctx context.Context, tmdbID int, series boo
 			} `json:"results"`
 		}
 		if err := a.tmdbGET(ctx, u, headers, &resp); err != nil {
-			return 0, false, err
+			return 0, "", false, err
 		}
-		for _, want := range []string{"RU", "US"} {
-			for _, r := range resp.Results {
-				if strings.EqualFold(r.ISO, want) {
-					if age, ok := parseTMDBCertification(r.Rating); ok {
-						return age, true, nil
-					}
-				}
-			}
-		}
+		rows := make([]tmdbCertRow, 0, len(resp.Results))
 		for _, r := range resp.Results {
-			if age, ok := parseTMDBCertification(r.Rating); ok {
-				return age, true, nil
-			}
+			rows = append(rows, tmdbCertRow{Country: r.ISO, Rating: r.Rating})
 		}
-		return 0, false, nil
+		age, country, ok := pickTMDBCertification(rows)
+		return age, country, ok, nil
 	}
 	u, headers := tmdbRequestAuth(fmt.Sprintf("%s/movie/%d/release_dates", base, tmdbID), key)
 	var resp struct {
@@ -746,27 +790,16 @@ func (a *app) fetchTMDBCertification(ctx context.Context, tmdbID int, series boo
 		} `json:"results"`
 	}
 	if err := a.tmdbGET(ctx, u, headers, &resp); err != nil {
-		return 0, false, err
+		return 0, "", false, err
 	}
-	for _, want := range []string{"RU", "US"} {
-		for _, r := range resp.Results {
-			if strings.EqualFold(r.ISO, want) {
-				for _, rd := range r.ReleaseDates {
-					if age, ok := parseTMDBCertification(rd.Certification); ok {
-						return age, true, nil
-					}
-				}
-			}
-		}
-	}
+	rows := make([]tmdbCertRow, 0)
 	for _, r := range resp.Results {
 		for _, rd := range r.ReleaseDates {
-			if age, ok := parseTMDBCertification(rd.Certification); ok {
-				return age, true, nil
-			}
+			rows = append(rows, tmdbCertRow{Country: r.ISO, Rating: rd.Certification})
 		}
 	}
-	return 0, false, nil
+	age, country, ok := pickTMDBCertification(rows)
+	return age, country, ok, nil
 }
 
 func (a *app) tmdbGET(ctx context.Context, rawURL string, headers map[string]string, out any) error {

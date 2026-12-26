@@ -249,3 +249,191 @@ func TestAgeScanTMDBSplitsDualTitle(t *testing.T) {
 		t.Fatalf("movie:1 = %+v ok=%v, want tmdb age 6 via split title", m, ok)
 	}
 }
+
+func TestRussianKinopoiskReplacesTemporaryPG(t *testing.T) {
+	var kpHits atomic.Int32
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kpHits.Add(1)
+		if r.URL.Path != "/api/v2.2/films/482" {
+			t.Errorf("kinopoisk path = %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"ratingAgeLimits": "age12"})
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный", KinopoiskID: "482"}},
+	}}}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 6, Source: "tmdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+
+	a.runKidsAgeScan(context.Background())
+
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || !ageIsRussian(entry) || entry.Age != 12 || entry.Source != "kinopoisk" {
+		t.Fatalf("entry = %+v ok=%v, want Russian age 12", entry, ok)
+	}
+	if kpHits.Load() != 1 {
+		t.Fatalf("kinopoisk calls = %d, want 1", kpHits.Load())
+	}
+}
+
+func TestTMDBRussianRatingSkipsKinopoisk(t *testing.T) {
+	var kpHits atomic.Int32
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kpHits.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer kpSrv.Close()
+	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/find/tt0099785":
+			_ = json.NewEncoder(w).Encode(map[string]any{"movie_results": []map[string]any{{"id": 771}}})
+		case "/movie/771/release_dates":
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{
+				{"iso_3166_1": "US", "release_dates": []map[string]any{{"certification": "PG"}}},
+				{"iso_3166_1": "RU", "release_dates": []map[string]any{{"certification": "6+"}}},
+			}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer tmdbSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.TMDBAPIKey = "v3-key"
+	a.cfg.TMDBBaseURL = tmdbSrv.URL
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Один дома", Year: "1990", Genre: "Семейный", IMDbID: "tt0099785", KinopoiskID: "301"}},
+	}}}
+
+	a.runKidsAgeScan(context.Background())
+
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || !entry.Russian || entry.Country != "RU" || entry.Age != 6 || entry.Source != "tmdb" {
+		t.Fatalf("entry = %+v ok=%v, want TMDB RU age 6", entry, ok)
+	}
+	if kpHits.Load() != 0 {
+		t.Fatalf("kinopoisk calls = %d, want 0", kpHits.Load())
+	}
+}
+
+func TestRussianRatingIsNotRequestedAgain(t *testing.T) {
+	var kpHits atomic.Int32
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kpHits.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Мультик", Year: "2020", Genre: "Мультфильм", KinopoiskID: "10"}},
+	}}}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 0, Source: "kinopoisk", Country: "RU", Russian: true, RUChecked: true, Status: ageStatusOK, CheckedAt: time.Now()})
+
+	a.runKidsAgeScan(context.Background())
+	if kpHits.Load() != 0 {
+		t.Fatalf("kinopoisk calls = %d, want 0", kpHits.Load())
+	}
+}
+
+func TestKinopoiskLimitKeepsTemporaryRating(t *testing.T) {
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный", KinopoiskID: "482"}},
+	}}}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 6, Source: "tmdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+
+	a.runKidsAgeScan(context.Background())
+
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || entry.Age != 6 || entry.Source != "tmdb" || entry.RUChecked {
+		t.Fatalf("temporary rating lost: %+v ok=%v", entry, ok)
+	}
+	a.ageRatings.mu.RLock()
+	paused := time.Now().Before(a.ageRatings.kpPaused)
+	a.ageRatings.mu.RUnlock()
+	if !paused {
+		t.Fatal("Kinopoisk should pause after the daily limit")
+	}
+}
+
+func TestKinopoiskSearchRequiresTitleAndYear(t *testing.T) {
+	var filmHits atomic.Int32
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2.1/films/search-by-keyword":
+			_ = json.NewEncoder(w).Encode(map[string]any{"films": []map[string]any{
+				{"filmId": 1, "nameRu": "Другой фильм", "nameEn": "Other", "year": "2026"},
+				{"filmId": 2, "nameRu": "Херши", "nameEn": "Hershey", "year": "2020"},
+			}})
+		case "/api/v2.2/films/1", "/api/v2.2/films/2":
+			filmHits.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]string{"ratingAgeLimits": "age18"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.KinopoiskAPIKey = "kp-key"
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный"}},
+	}}}
+
+	a.runKidsAgeScan(context.Background())
+	if filmHits.Load() != 0 {
+		t.Fatalf("film lookups = %d, want 0", filmHits.Load())
+	}
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || entry.Status != ageStatusUnknown {
+		t.Fatalf("entry = %+v ok=%v, want unknown after a rejected search", entry, ok)
+	}
+}
+
+func TestAgeCacheMarksLegacyKinopoiskAsRussian(t *testing.T) {
+	dir := t.TempDir()
+	raw, _ := json.Marshal(map[string]ageRatingEntry{
+		ageCacheSchemaKey: {Status: ageCacheSchemaPrev, CheckedAt: time.Now()},
+		"movie:1":         {Age: 6, Source: "tmdb", Status: ageStatusOK, CheckedAt: time.Now()},
+		"movie:2":         {Age: 12, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()},
+	})
+	if err := os.WriteFile(filepath.Join(dir, "age-ratings.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newAgeRatingStore(dir)
+	tmdb, ok := s.get("movie:1")
+	if !ok || ageIsRussian(tmdb) || tmdb.Age != 6 {
+		t.Fatalf("tmdb entry = %+v ok=%v", tmdb, ok)
+	}
+	kp, ok := s.get("movie:2")
+	if !ok || !ageIsRussian(kp) || kp.Age != 12 {
+		t.Fatalf("kinopoisk entry = %+v ok=%v", kp, ok)
+	}
+}
