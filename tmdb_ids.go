@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -304,6 +305,11 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 			continue
 		}
 		if err := a.resolveTMDBCandidate(ctx, cand); err != nil {
+			if isHTTPStatus(err, http.StatusNotFound) {
+				a.storeTMDBEntry(cand.Key, tmdbIDEntry{Status: tmdbMatchNone, Fingerprint: tmdbFingerprint(cand), CheckedAt: time.Now(), AgeChecked: true})
+				a.countTMDBProgress(cand)
+				continue
+			}
 			if errors.Is(err, errAgeRateLimit) {
 				s.mu.Lock()
 				s.paused = time.Now().Add(time.Minute)
@@ -501,6 +507,9 @@ func (a *app) saveTMDBAge(ctx context.Context, cand tmdbCandidate, tmdbID int) e
 	}
 	age, ok, err := a.fetchTMDBCertification(ctx, tmdbID, cand.Series)
 	if err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) {
+			return nil
+		}
 		return err
 	}
 	if !ok || a.ageRatings == nil {
@@ -523,6 +532,9 @@ func (a *app) findTMDBByIMDb(ctx context.Context, imdbID string, series bool) (i
 		} `json:"tv_results"`
 	}
 	if err := a.tmdbGET(ctx, u, headers, &resp); err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) {
+			return 0, tmdbMatchNone, nil
+		}
 		return 0, "", err
 	}
 	if len(resp.MovieResults) > 0 && len(resp.TVResults) > 0 {
@@ -653,6 +665,9 @@ func (a *app) tmdbSearch(ctx context.Context, series bool, query, year string) (
 		Results []tmdbSearchHit `json:"results"`
 	}
 	if err := a.tmdbGET(ctx, u, headers, &resp); err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return resp.Results, nil
@@ -668,6 +683,9 @@ func (a *app) confirmTMDBTitle(ctx context.Context, cand tmdbCandidate, id int) 
 	u, headers := tmdbRequestAuth(base+path+"?language=ru-RU", cfg.TMDBAPIKey)
 	var hit tmdbSearchHit
 	if err := a.tmdbGET(ctx, u, headers, &hit); err != nil {
+		if isHTTPStatus(err, http.StatusNotFound) {
+			return false, nil
+		}
 		return false, err
 	}
 	if hit.year() != strings.TrimSpace(cand.Year) {

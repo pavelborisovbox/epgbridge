@@ -29,6 +29,19 @@ var (
 	errAgeAuth      = errors.New("api key rejected")
 )
 
+type httpStatusError struct {
+	Code int
+}
+
+func (e httpStatusError) Error() string {
+	return fmt.Sprintf("HTTP %d", e.Code)
+}
+
+func isHTTPStatus(err error, code int) bool {
+	var status httpStatusError
+	return errors.As(err, &status) && status.Code == code
+}
+
 const (
 	// ageCacheSchemaKey marks the cache format. Entries written by older builds
 	// stored API failures as "unknown" and are dropped once on load.
@@ -356,7 +369,7 @@ func (a *app) ageHTTPGet(ctx context.Context, rawURL string, headers map[string]
 		return errAgeAuth
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return httpStatusError{Code: resp.StatusCode}
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }

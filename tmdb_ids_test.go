@@ -183,6 +183,40 @@ func TestTMDBCacheSkipsSecondLookup(t *testing.T) {
 	}
 }
 
+func TestTMDBNotFoundDoesNotStopMatch(t *testing.T) {
+	a := tmdbTestApp(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/find/tt0000008":
+			w.WriteHeader(http.StatusNotFound)
+		case "/find/tt0000009":
+			_ = json.NewEncoder(w).Encode(map[string]any{"movie_results": []map[string]any{{"id": 9}}})
+		case "/movie/9/release_dates":
+			w.WriteHeader(http.StatusNotFound)
+		case "/search/movie", "/search/tv":
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	a.cat.Movies = []movie{
+		{ID: "108", Name: "Нет карточки", Year: "2001", IMDbID: "tt0000008"},
+		{ID: "109", Name: "Без возраста", Year: "2002", IMDbID: "tt0000009"},
+	}
+	a.cat.Series = nil
+	a.cat.index()
+
+	a.runTMDBMatch(context.Background())
+	if a.tmdbIDs.view()["lastError"] != "" {
+		t.Fatalf("lastError = %v", a.tmdbIDs.view()["lastError"])
+	}
+	if _, ok := a.tmdbIDs.matchedID("movie:108"); ok {
+		t.Fatal("missing tmdb card must stay unmatched")
+	}
+	if id := a.tmdbIDFor(false, "109"); id != "9" {
+		t.Fatalf("stored id = %q", id)
+	}
+}
+
 func TestKinoFillExternalIDs(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/items" {
