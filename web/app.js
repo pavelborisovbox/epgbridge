@@ -772,7 +772,10 @@ function renderOutput() {
     $("outputSummary").textContent = `${channels} каналов в Lume · ${st.unmatched || 0} без EPG · скрыто ${st.hidden || 0}`;
   }
   if ($("playlistStats")) $("playlistStats").textContent = outputStatsText(0, 0, channels);
-  if ($("xtreamStats")) $("xtreamStats").textContent = outputStatsText(vod.movies, vod.series, channels);
+  if ($("xtreamStats")) $("xtreamStats").textContent = outputStatsText(vod.xtreamMovies ?? vod.movies, vod.xtreamSeries ?? vod.series, channels);
+  if ($("xtreamHideAnime") && document.activeElement !== $("xtreamHideAnime")) {
+    $("xtreamHideAnime").checked = !!vod.hideAnime;
+  }
   if ($("kidsStats")) $("kidsStats").textContent = outputStatsText(vod.kidsMovies, vod.kidsSeries, vod.kidsChannels);
   const base = lumeBase();
   $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
@@ -1864,6 +1867,23 @@ document.addEventListener("focusout", (ev) => {
 });
 document.addEventListener("scroll", hideIconTip, true);
 document.addEventListener("pointerdown", hideIconTip);
+
+$("xtreamHideAnime").addEventListener("change", async () => {
+  const box = $("xtreamHideAnime");
+  const hide = box.checked;
+  busy(true, "Обновляю плейлист Xtream…");
+  try {
+    await api("/api/settings", { method: "POST", body: JSON.stringify({ hideAnime: hide }) });
+    state.vod = { ...(state.vod || {}), hideAnime: hide };
+    await load();
+    toast(hide ? "Аниме скрыто в фильмах и сериалах" : "Аниме снова в фильмах и сериалах");
+  } catch (err) {
+    box.checked = !hide;
+    toast(err.message);
+  } finally {
+    busy(false);
+  }
+});
 
 load().catch((err) => {
   toast(err.message);

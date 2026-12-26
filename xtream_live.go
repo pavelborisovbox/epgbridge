@@ -45,7 +45,7 @@ func (a *app) playlistCategories() []map[string]any {
 		}
 		visible := false
 		for _, ch := range a.lib.channelsInGroup(group.ID) {
-			if ch.Available && !ch.Hidden {
+			if a.lib.channelShown(ch) {
 				visible = true
 				break
 			}
@@ -123,10 +123,7 @@ func (a *app) liveChannel(id int) (string, int, bool) {
 		return "", 0, false
 	}
 	for _, ch := range a.lib.Channels {
-		if !ch.Available || ch.Hidden || liveID(ch.Key) != id {
-			continue
-		}
-		if group := a.lib.groupByID(ch.GroupID); group != nil && group.Hidden {
+		if liveID(ch.Key) != id || !a.lib.channelShown(ch) {
 			continue
 		}
 		return ch.URL, archiveDays(ch.TvgRec), true

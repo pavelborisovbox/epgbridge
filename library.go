@@ -93,6 +93,26 @@ type outputChannel struct {
 	LogoSource string
 }
 
+func isAnimeText(parts ...string) bool {
+	for _, part := range parts {
+		low := strings.ToLower(strings.ReplaceAll(part, "ё", "е"))
+		if strings.Contains(low, "аниме") || strings.Contains(low, "anime") {
+			return true
+		}
+	}
+	return false
+}
+
+func (lib *Library) channelShown(ch Channel) bool {
+	if !ch.Available || ch.Hidden {
+		return false
+	}
+	if g := lib.groupByID(ch.GroupID); g != nil && g.Hidden {
+		return false
+	}
+	return true
+}
+
 func newLibrary() *Library {
 	return &Library{
 		Version: libraryVersion,
@@ -730,7 +750,7 @@ func (lib *Library) AutoNumber(overwriteManual bool) {
 			continue
 		}
 		for _, ch := range lib.channelsInGroup(g.ID) {
-			if !ch.Available || ch.Hidden {
+			if !lib.channelShown(ch) {
 				continue
 			}
 			c := lib.channelByKey(ch.Key)
@@ -814,7 +834,7 @@ func (lib *Library) VisibleOutput(idx nameIndex, publicURL string) []outputChann
 			continue
 		}
 		for _, ch := range lib.channelsInGroup(g.ID) {
-			if !ch.Available || ch.Hidden {
+			if !lib.channelShown(ch) {
 				continue
 			}
 			name := lib.displayName(ch)
@@ -875,7 +895,7 @@ func (lib *Library) Stats() libraryStats {
 		if !ch.Available {
 			st.Unavailable++
 		}
-		visible := ch.Available && !ch.Hidden && !hiddenGroups[ch.GroupID]
+		visible := lib.channelShown(ch)
 		if visible {
 			st.Visible++
 			if ch.TvgID == "" {
@@ -908,7 +928,7 @@ func (lib *Library) editorPayload() map[string]any {
 				continue
 			}
 			count++
-			if ch.Available && !ch.Hidden && !g.Hidden {
+			if lib.channelShown(ch) {
 				visible++
 			}
 		}

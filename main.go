@@ -46,6 +46,7 @@ type config struct {
 	KidsPassword         string
 	KidsMaxAge           int
 	KidsTVGroups         []string
+	HideAnime            bool
 	CatalogRefreshEvery  time.Duration
 	TMDBAPIKey           string
 	TMDBBaseURL          string
@@ -106,6 +107,7 @@ type app struct {
 
 	refreshMu     sync.Mutex
 	epgMu         sync.Mutex
+	epgWriteMu    sync.Mutex
 	rebuildMu     sync.Mutex
 	playlistReset chan struct{}
 	epgReset      chan struct{}
@@ -687,7 +689,7 @@ func (a *app) refreshPlaylist(ctx context.Context, scheduled bool) error {
 	}
 	if okCount == 0 {
 		a.mu.Lock()
-		a.status.PlaylistError = a.safeErr(firstErr)
+		a.status.PlaylistError = a.safeErrLocked(firstErr)
 		a.saveStatusLocked()
 		a.mu.Unlock()
 		return firstErr
@@ -696,7 +698,7 @@ func (a *app) refreshPlaylist(ctx context.Context, scheduled bool) error {
 	a.setPlaylistProgress("Разбираю плейлист", "Читаю каналы и сохраняю библиотеку", -1)
 	if err := a.applyPlaylistFiles(false); err != nil {
 		a.mu.Lock()
-		a.status.PlaylistError = a.safeErr(fmt.Errorf("parse playlist: %w", err))
+		a.status.PlaylistError = a.safeErrLocked(fmt.Errorf("parse playlist: %w", err))
 		a.saveStatusLocked()
 		a.mu.Unlock()
 		return err
@@ -796,7 +798,7 @@ func (a *app) refreshEPG(ctx context.Context, scheduled bool) error {
 	}
 	if okCount == 0 {
 		a.mu.Lock()
-		a.status.EPGError = a.safeErr(firstErr)
+		a.status.EPGError = a.safeErrLocked(firstErr)
 		a.saveStatusLocked()
 		a.mu.Unlock()
 		return firstErr
@@ -806,7 +808,7 @@ func (a *app) refreshEPG(ctx context.Context, scheduled bool) error {
 	idx, err := a.loadEPGIndex()
 	if err != nil {
 		a.mu.Lock()
-		a.status.EPGError = a.safeErr(err)
+		a.status.EPGError = a.safeErrLocked(err)
 		a.saveStatusLocked()
 		a.mu.Unlock()
 		return err
@@ -824,7 +826,7 @@ func (a *app) refreshEPG(ctx context.Context, scheduled bool) error {
 
 	if err := a.rebuildEPG(); err != nil {
 		a.mu.Lock()
-		a.status.EPGError = a.safeErr(err)
+		a.status.EPGError = a.safeErrLocked(err)
 		a.saveStatusLocked()
 		a.mu.Unlock()
 		return err
@@ -1012,6 +1014,18 @@ func (a *app) rebuildEPGIfReady() error {
 }
 
 func (a *app) rebuildEPG() error {
+	a.epgWriteMu.Lock()
+	defer a.epgWriteMu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if !a.status.EPGUpdating {
+			a.status.EPGStage = ""
+			a.status.EPGDetail = ""
+			a.status.EPGPercent = 0
+		}
+		a.mu.Unlock()
+	}()
+
 	a.mu.RLock()
 	keep := a.lib.KeepEPG(a.epgIndex, a.outputPublicURL())
 	var files []epgSourceFile
@@ -1194,10 +1208,20 @@ func (a *app) safeErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	msg := err.Error()
 	a.mu.RLock()
-	urls := a.sources.urls()
-	a.mu.RUnlock()
+	defer a.mu.RUnlock()
+	return a.safeErrLocked(err)
+}
+
+func (a *app) safeErrLocked(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	var urls []string
+	if a.sources != nil {
+		urls = a.sources.urls()
+	}
 	if a.cfg.SeedM3UURL != "" {
 		urls = append(urls, a.cfg.SeedM3UURL)
 	}

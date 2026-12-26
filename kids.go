@@ -194,7 +194,7 @@ func (a *app) kidsChannelCount() int {
 			continue
 		}
 		for _, ch := range a.lib.channelsInGroup(group.ID) {
-			if ch.Available && !ch.Hidden {
+			if a.lib.channelShown(ch) {
 				n++
 			}
 		}
@@ -219,7 +219,7 @@ func (a *app) kidsLiveCategories() []map[string]any {
 		}
 		visible := false
 		for _, ch := range a.lib.channelsInGroup(group.ID) {
-			if ch.Available && !ch.Hidden {
+			if a.lib.channelShown(ch) {
 				visible = true
 				break
 			}
@@ -291,7 +291,7 @@ func (a *app) kidsMovieCount() int {
 	n := 0
 	seen := make(map[string]bool)
 	for _, item := range kino.movies {
-		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.animeMovieHidden(item, nil) {
 			continue
 		}
 		seen[item.ID] = true
@@ -310,7 +310,7 @@ func (a *app) kidsSeriesCount() int {
 	n := 0
 	seen := make(map[string]bool)
 	for _, item := range kino.series {
-		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.animeSeriesHidden(item, nil) {
 			continue
 		}
 		seen[item.ID] = true
@@ -331,6 +331,9 @@ func (a *app) kidsMovies(categoryID string) []map[string]any {
 	num := 1
 	for _, item := range kino.movies {
 		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+			continue
+		}
+		if a.animeMovieHidden(item, nil) {
 			continue
 		}
 		seen[item.ID] = true
@@ -377,6 +380,9 @@ func (a *app) kidsSeries(categoryID string) []map[string]any {
 	num := 1
 	for _, item := range kino.series {
 		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
+			continue
+		}
+		if a.animeSeriesHidden(item, nil) {
 			continue
 		}
 		seen[item.ID] = true

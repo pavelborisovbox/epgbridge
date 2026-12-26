@@ -68,9 +68,17 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.xtreamSeries(r.Form.Get("category_id")))
 	case "get_vod_info":
 		id := firstNonEmpty(r.Form.Get("vod_id"), r.URL.Query().Get("vod_id"))
+		if a.animeMovieIDHidden(id) {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
 		writeJSON(w, http.StatusOK, a.xtreamVODInfo(id))
 	case "get_series_info":
 		id := firstNonEmpty(r.Form.Get("series_id"), r.URL.Query().Get("series_id"))
+		if a.animeSeriesIDHidden(id) {
+			writeJSON(w, http.StatusOK, map[string]any{"seasons": []any{}, "info": map[string]any{}, "episodes": map[string]any{}})
+			return
+		}
 		if v := a.uspehSource().snapshot().vod; v != nil {
 			if show, ok := v.shows[id]; ok {
 				writeJSON(w, http.StatusOK, a.xtreamSeriesInfo(show.details()))
@@ -160,6 +168,9 @@ func (a *app) xtreamCategories(vod bool) []map[string]any {
 	}
 	out := make([]map[string]any, 0, len(src))
 	for _, cat := range src {
+		if a.hideAnimeVOD() && isAnimeText(cat.Name) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"category_id":   cat.ID,
 			"category_name": cat.Name,
@@ -172,6 +183,7 @@ func (a *app) xtreamCategories(vod bool) []map[string]any {
 func (a *app) xtreamMovies(categoryID string) []map[string]any {
 	extra := a.uspehSource().snapshot().vod
 	kino := a.kinoSource().snapshot().vod
+	categories := a.vodCategoryNames(true)
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	movies := a.visibleCatalogLocked().vodMovies()
@@ -191,6 +203,9 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 			continue
 		}
 		if seen[item.ID] {
+			continue
+		}
+		if a.animeMovieHidden(item, categories) {
 			continue
 		}
 		seen[item.ID] = true
@@ -234,12 +249,16 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 	}
 	out := make([]map[string]any, 0, len(items))
 	seen := make(map[string]bool, len(items))
+	categoryNames := a.vodCategoryNames(false)
 	num := 1
 	for _, item := range items {
 		if categoryID != "" && item.CategoryID != categoryID && !categories[item.ID][categoryID] {
 			continue
 		}
 		if seen[item.ID] {
+			continue
+		}
+		if a.animeSeriesHidden(item, categoryNames) {
 			continue
 		}
 		seen[item.ID] = true
@@ -387,6 +406,14 @@ func (a *app) handlePlayback(w http.ResponseWriter, r *http.Request) {
 	}
 	if !a.xtreamAuth(user, pass) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if kind == "movie" && a.animeMovieIDHidden(id) {
+		http.NotFound(w, r)
+		return
+	}
+	if kind == "series" && a.animeEpisodeHidden(id) {
+		http.NotFound(w, r)
 		return
 	}
 	if isUspehPlayback(kind, id) {
