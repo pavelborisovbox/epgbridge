@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// xtreamAddedDate пустой: Lume показывает подборку «Недавно добавленные», пока у фильма или сериала есть дата.
+const xtreamAddedDate = ""
+
 func (a *app) xtreamAuth(user, pass string) bool {
 	return a.xtreamAuthRole(user, pass) != xtreamRoleNone
 }
@@ -236,7 +239,7 @@ func (a *app) xtreamMovies(categoryID string) []map[string]any {
 			"stream_icon":         betterPosterURL(item.Icon),
 			"rating":              item.Rating,
 			"rating_5based":       0,
-			"added":               item.Added,
+			"added":               xtreamAddedDate,
 			"category_id":         item.CategoryID,
 			"container_extension": "m3u8",
 			"custom_sid":          "",
@@ -276,7 +279,7 @@ func (a *app) xtreamSeries(categoryID string) []map[string]any {
 			"director":         item.Director,
 			"genre":            item.Genre,
 			"releaseDate":      item.Year,
-			"last_modified":    item.Added,
+			"last_modified":    xtreamAddedDate,
 			"rating":           item.Rating,
 			"rating_5based":    0,
 			"backdrop_path":    []string{},
@@ -331,7 +334,7 @@ func (a *app) xtreamVODInfo(id string) map[string]any {
 		"movie_data": map[string]any{
 			"stream_id":           atoiDefault(item.ID),
 			"name":                item.Name,
-			"added":               item.Added,
+			"added":               xtreamAddedDate,
 			"category_id":         item.CategoryID,
 			"container_extension": "m3u8",
 		},
@@ -360,7 +363,7 @@ func (a *app) xtreamSeriesInfo(details seriesDetails) map[string]any {
 				"duration":      ep.Duration,
 			},
 			"custom_sid":    "",
-			"added":         details.Info.Added,
+			"added":         xtreamAddedDate,
 			"season":        ep.Season,
 			"direct_source": "",
 		})
@@ -386,7 +389,7 @@ func (a *app) xtreamSeriesInfo(details seriesDetails) map[string]any {
 		"director":         details.Info.Director,
 		"genre":            details.Info.Genre,
 		"releaseDate":      details.Info.Year,
-		"last_modified":    details.Info.Added,
+		"last_modified":    xtreamAddedDate,
 		"rating":           details.Info.Rating,
 		"rating_5based":    0,
 		"backdrop_path":    seriesBackdrop(details.Info),

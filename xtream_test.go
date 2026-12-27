@@ -76,7 +76,7 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	if len(movies) != 1 || movies[0]["container_extension"] != "m3u8" {
 		t.Fatalf("movies = %#v", movies)
 	}
-	if movies[0]["added"] != "0000000101" {
+	if movies[0]["added"] != "" {
 		t.Fatalf("movie added = %#v", movies[0]["added"])
 	}
 
@@ -87,7 +87,7 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &shows); err != nil {
 		t.Fatal(err)
 	}
-	if len(shows) != 1 || shows[0]["last_modified"] != "0000000202" || shows[0]["releaseDate"] != "2024" {
+	if len(shows) != 1 || shows[0]["last_modified"] != "" || shows[0]["releaseDate"] != "2024" {
 		t.Fatalf("series = %#v", shows)
 	}
 
@@ -107,11 +107,11 @@ func TestPlayerAPILoginAndCatalog(t *testing.T) {
 	if epInfo["movie_image"] != "" {
 		t.Fatalf("episode preview = %#v", epInfo["movie_image"])
 	}
-	if ep["added"] != "0000000202" {
+	if ep["added"] != "" {
 		t.Fatalf("episode added = %#v", ep["added"])
 	}
 	infoBlock := info["info"].(map[string]any)
-	if infoBlock["last_modified"] != "0000000202" {
+	if infoBlock["last_modified"] != "" {
 		t.Fatalf("series last_modified = %#v", infoBlock["last_modified"])
 	}
 }
