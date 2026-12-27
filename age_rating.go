@@ -818,6 +818,9 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		if err := k.fillExternalIDs(); err != nil && !errors.Is(err, errKinoBusy) {
 			log.Printf("age ratings: id КиноПаб не дописаны: %s", safeError(err))
 		}
+		if err := k.fillAnimeMeta(); err != nil && !errors.Is(err, errKinoBusy) {
+			log.Printf("age ratings: страны КиноПаб не дописаны: %s", safeError(err))
+		}
 	}
 
 	cands := a.ageScanCandidates()

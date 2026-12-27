@@ -51,6 +51,8 @@ type movie struct {
 	Rating      string `json:"rating"`
 	Added       string `json:"added"`
 	Genre       string `json:"genre,omitempty"`
+	Country     string `json:"country,omitempty"`
+	Subtype     string `json:"subtype,omitempty"`
 	KinopoiskID string `json:"kinopoiskId,omitempty"`
 	IMDbID      string `json:"imdbId,omitempty"`
 	FID         string `json:"fid"`
@@ -70,6 +72,8 @@ type series struct {
 	Cast         string `json:"cast,omitempty"`
 	Director     string `json:"director,omitempty"`
 	Genre        string `json:"genre,omitempty"`
+	Country      string `json:"country,omitempty"`
+	Subtype      string `json:"subtype,omitempty"`
 	KinopoiskID  string `json:"kinopoiskId,omitempty"`
 	IMDbID       string `json:"imdbId,omitempty"`
 	Trailer      string `json:"trailer,omitempty"`

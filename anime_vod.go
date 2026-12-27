@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 func (a *app) hideAnimeVOD() bool {
 	return a.currentConfig().HideAnime
 }
@@ -16,7 +18,37 @@ func (a *app) hideAnimeForRole(role string) bool {
 }
 
 func animeVOD(name, genre, category string) bool {
-	return isAnimeText(name, genre, category)
+	return animeMeta(name, genre, category, "", "")
+}
+
+func animeMeta(name, genre, category, country, subtype string) bool {
+	if isAnimeText(name, genre, category, subtype) {
+		return true
+	}
+	return isAnimationGenre(genre) && isAnimeCountry(country)
+}
+
+func isAnimationGenre(genre string) bool {
+	low := strings.ToLower(strings.ReplaceAll(genre, "ё", "е"))
+	return strings.Contains(low, "мультфильм") || strings.Contains(low, "анимац") || strings.Contains(low, "animation")
+}
+
+func isAnimeCountry(country string) bool {
+	low := strings.ToLower(strings.ReplaceAll(country, "ё", "е"))
+	for _, name := range []string{"япония", "китай", "гонконг", "тайвань", "кнр", "japan", "china", "hong kong", "taiwan"} {
+		if strings.Contains(low, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func animeMovieVOD(item movie, category string) bool {
+	return animeMeta(item.Name, item.Genre, category, item.Country, item.Subtype)
+}
+
+func animeSeriesVOD(item series, category string) bool {
+	return animeMeta(item.Name, item.Genre, category, item.Country, item.Subtype)
 }
 
 func (a *app) vodCategoryNames(vod bool) map[string]string {
@@ -45,19 +77,19 @@ func (a *app) vodCategoryNames(vod bool) map[string]string {
 }
 
 func (a *app) animeMovieHidden(item movie, categories map[string]string) bool {
-	return a.hideAnimeVOD() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+	return a.hideAnimeVOD() && animeMovieVOD(item, categories[item.CategoryID])
 }
 
 func (a *app) animeSeriesHidden(item series, categories map[string]string) bool {
-	return a.hideAnimeVOD() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+	return a.hideAnimeVOD() && animeSeriesVOD(item, categories[item.CategoryID])
 }
 
 func (a *app) kidsAnimeMovieHidden(item movie, categories map[string]string) bool {
-	return a.hideAnimeKids() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+	return a.hideAnimeKids() && animeMovieVOD(item, categories[item.CategoryID])
 }
 
 func (a *app) kidsAnimeSeriesHidden(item series, categories map[string]string) bool {
-	return a.hideAnimeKids() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+	return a.hideAnimeKids() && animeSeriesVOD(item, categories[item.CategoryID])
 }
 
 func (a *app) xtreamMovieCount() int {
@@ -129,19 +161,19 @@ func (a *app) animeMovieIDHiddenFor(id string, hide bool) bool {
 	categories := a.vodCategoryNames(true)
 	if extra := a.uspehSource().snapshot().vod; extra != nil {
 		if item, ok := extra.byID[id]; ok {
-			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+			return animeMovieVOD(item, categories[item.CategoryID])
 		}
 	}
 	if extra := a.kinoSource().snapshot().vod; extra != nil {
 		if item, ok := extra.byID[id]; ok {
-			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+			return animeMovieVOD(item, categories[item.CategoryID])
 		}
 	}
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	if cat := a.visibleCatalogLocked(); cat != nil {
 		if item, ok := cat.MovieByID[id]; ok {
-			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+			return animeMovieVOD(item, categories[item.CategoryID])
 		}
 	}
 	return false
@@ -158,19 +190,19 @@ func (a *app) animeSeriesIDHiddenFor(id string, hide bool) bool {
 	categories := a.vodCategoryNames(false)
 	if extra := a.uspehSource().snapshot().vod; extra != nil {
 		if show, ok := extra.shows[id]; ok {
-			return animeVOD(show.info.Name, show.info.Genre, categories[show.info.CategoryID])
+			return animeSeriesVOD(show.info, categories[show.info.CategoryID])
 		}
 	}
 	if extra := a.kinoSource().snapshot().vod; extra != nil {
 		if item, ok := extra.shows[id]; ok {
-			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+			return animeSeriesVOD(item, categories[item.CategoryID])
 		}
 	}
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	if cat := a.visibleCatalogLocked(); cat != nil {
 		if item, ok := cat.SeriesByID[id]; ok {
-			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+			return animeSeriesVOD(item, categories[item.CategoryID])
 		}
 	}
 	return false

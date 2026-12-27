@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,6 +143,8 @@ func TestKidsHideAnimeRemovesMoviesAndSeries(t *testing.T) {
 				series: []series{
 					{ID: "10", Name: "Мультсериал", Genre: "Мультфильм", Year: "2020"},
 					{ID: "11", Name: "Аниме сериал", Genre: "Мультфильм", Year: "2021"},
+					{ID: "12", Name: "Пощади меня, великий господин! / Da wang rao ming", Genre: "Боевик, Фэнтези, Приключения, Мультфильм", Country: "Китай", Year: "2021"},
+					{ID: "13", Name: "Западный мультсериал", Genre: "Мультфильм", Country: "США", Year: "2020"},
 				},
 				byID: map[string]movie{
 					"1": {ID: "1", Name: "Мультик", Genre: "Мультфильм"},
@@ -150,6 +153,8 @@ func TestKidsHideAnimeRemovesMoviesAndSeries(t *testing.T) {
 				shows: map[string]series{
 					"10": {ID: "10", Name: "Мультсериал", Genre: "Мультфильм"},
 					"11": {ID: "11", Name: "Аниме сериал", Genre: "Мультфильм"},
+					"12": {ID: "12", Name: "Пощади меня, великий господин! / Da wang rao ming", Genre: "Боевик, Фэнтези, Приключения, Мультфильм", Country: "Китай"},
+					"13": {ID: "13", Name: "Западный мультсериал", Genre: "Мультфильм", Country: "США"},
 				},
 			},
 		},
@@ -158,15 +163,24 @@ func TestKidsHideAnimeRemovesMoviesAndSeries(t *testing.T) {
 	a.ageRatings.set("movie:2", ageRatingEntry{Age: 6, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
 	a.ageRatings.set("series:10", ageRatingEntry{Age: 0, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
 	a.ageRatings.set("series:11", ageRatingEntry{Age: 0, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.ageRatings.set("series:12", ageRatingEntry{Age: 6, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.ageRatings.set("series:13", ageRatingEntry{Age: 0, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
 
 	if got := a.kidsMovies(""); len(got) != 1 || got[0]["name"] != "Мультик" {
 		t.Fatalf("kids movies = %+v", got)
 	}
-	if got := a.kidsSeries(""); len(got) != 1 || got[0]["name"] != "Мультсериал" {
+	if got := a.kidsSeries(""); len(got) != 2 || got[0]["name"] != "Мультсериал" || got[1]["name"] != "Западный мультсериал" {
 		t.Fatalf("kids series = %+v", got)
 	}
-	if a.kidsMovieCount() != 1 || a.kidsSeriesCount() != 1 {
+	if a.kidsMovieCount() != 1 || a.kidsSeriesCount() != 2 {
 		t.Fatalf("kids counts movies=%d series=%d", a.kidsMovieCount(), a.kidsSeriesCount())
+	}
+
+	reqInfo := httptest.NewRequest(http.MethodGet, "/player_api.php?username=kids&password=secret&action=get_series_info&series_id=12", nil)
+	recInfo := httptest.NewRecorder()
+	a.handlePlayerAPI(recInfo, reqInfo)
+	if !strings.Contains(recInfo.Body.String(), `"info":{}`) || strings.Contains(recInfo.Body.String(), "Пощади") {
+		t.Fatalf("kids donghua series info = %s", recInfo.Body.String())
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/player_api.php?username=kids&password=secret&action=get_vod_info&vod_id=2", nil)

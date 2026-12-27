@@ -76,6 +76,7 @@ type kinoClient struct {
 	freshEvery   time.Duration
 	cachePath    string
 	externalIDs  bool
+	animeMeta    bool
 	autoFresh    func() bool
 	persist      func(access, refresh string, expiry time.Time)
 
@@ -159,6 +160,7 @@ type kinoItem struct {
 	ID              flexString   `json:"id"`
 	Title           string       `json:"title"`
 	Type            string       `json:"type"`
+	Subtype         string       `json:"subtype"`
 	Year            flexString   `json:"year"`
 	Plot            string       `json:"plot"`
 	Cast            string       `json:"cast"`
@@ -170,6 +172,7 @@ type kinoItem struct {
 	KinopoiskRating flexString   `json:"kinopoisk_rating"`
 	IMDbRating      flexString   `json:"imdb_rating"`
 	Genres          []kinoNamed  `json:"genres"`
+	Countries       []kinoNamed  `json:"countries"`
 	Posters         kinoPosters  `json:"posters"`
 	Trailer         kinoTrailer  `json:"trailer"`
 	Videos          []kinoVideo  `json:"videos"`
@@ -380,12 +383,18 @@ func (a *app) configureKinoLocked() {
 		defer tick.Stop()
 		k.notify()
 		k.refreshCatalog(false)
+		if err := k.fillAnimeMeta(); err != nil && !errors.Is(err, errKinoBusy) {
+			log.Printf("kinopub: страны не дописаны: %s", err)
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 				k.refreshCatalog(false)
+				if err := k.fillAnimeMeta(); err != nil && !errors.Is(err, errKinoBusy) {
+					log.Printf("kinopub: страны не дописаны: %s", err)
+				}
 			}
 		}
 	}()
@@ -768,6 +777,7 @@ type kinoCache struct {
 	TopAt       time.Time            `json:"top_at,omitempty"`
 	VODAt       time.Time            `json:"vod_at,omitempty"`
 	ExternalIDs bool                 `json:"external_ids,omitempty"`
+	AnimeMeta   bool                 `json:"anime_meta,omitempty"`
 }
 
 func newKinoVOD() *kinoVOD {
@@ -991,6 +1001,7 @@ func (k *kinoClient) loadCache() {
 	}
 	k.mu.Lock()
 	k.externalIDs = cached.ExternalIDs
+	k.animeMeta = cached.AnimeMeta
 	k.data.vod = v
 	if cached.Progress != nil {
 		k.progress = cached.Progress
@@ -1031,6 +1042,7 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 	k.progress = progCopy
 	vodAt := k.vodAt
 	externalIDs := k.externalIDs
+	animeMeta := k.animeMeta
 	k.mu.Unlock()
 
 	if k.cachePath == "" {
@@ -1044,6 +1056,7 @@ func (k *kinoClient) publishAndSave(v *kinoVOD, progress map[string]kinoState) {
 		TopAt:       snap.topAt,
 		VODAt:       vodAt,
 		ExternalIDs: externalIDs,
+		AnimeMeta:   animeMeta,
 	})
 	if err != nil {
 		return
@@ -1371,6 +1384,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		}
 	}
 	genreStr := strings.Join(genres, ", ")
+	countryStr := kinoCountryList(item.Countries)
 	catID := kinoID("category", kind)
 	if movies {
 		id := kinoID("movie", native)
@@ -1379,6 +1393,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		}
 		m := movie{
 			ID: id, Name: item.Title, CategoryID: catID, Genre: genreStr,
+			Country: countryStr, Subtype: item.Subtype,
 			Plot: item.Plot, Icon: poster, Year: item.Year.String(), Rating: rating,
 			KinopoiskID: tmdbExternalID(item.KinopoiskID.String()), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 			DurationSec: item.Duration.Total, FID: native,
@@ -1398,6 +1413,7 @@ func (k *kinoClient) addItem(v *kinoVOD, kind string, item kinoItem, movies bool
 		ID: id, Name: item.Title, CategoryID: catID,
 		Cover: poster, Plot: item.Plot, Year: item.Year.String(), Rating: rating,
 		Cast: item.Cast, Director: item.Director, Genre: genreStr,
+		Country: countryStr, Subtype: item.Subtype,
 		KinopoiskID: tmdbExternalID(item.KinopoiskID.String()), IMDbID: normalizeIMDbID(item.IMDbID.String()),
 		Trailer: item.Trailer.URL, FID: native, DurationSec: item.Duration.Average,
 	}

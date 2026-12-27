@@ -268,6 +268,9 @@ func (a *app) runTMDBMatch(ctx context.Context) {
 		if err := k.fillExternalIDs(); err != nil && !errors.Is(err, errKinoBusy) {
 			log.Printf("tmdb: id КиноПаб не дописаны: %s", safeError(err))
 		}
+		if err := k.fillAnimeMeta(); err != nil && !errors.Is(err, errKinoBusy) {
+			log.Printf("tmdb: страны КиноПаб не дописаны: %s", safeError(err))
+		}
 	}
 
 	cfg := a.currentConfig()
@@ -932,6 +935,7 @@ func (v *kinoVOD) patchExternalIDs(item kinoItem, movies bool) {
 		if imdb != "" {
 			cur.IMDbID = imdb
 		}
+		patchMovieAnimeMeta(&cur, item)
 		v.byID[id] = cur
 		for i := range v.movies {
 			if v.movies[i].ID == id {
@@ -952,11 +956,124 @@ func (v *kinoVOD) patchExternalIDs(item kinoItem, movies bool) {
 	if imdb != "" {
 		cur.IMDbID = imdb
 	}
+	patchSeriesAnimeMeta(&cur, item)
 	v.shows[id] = cur
 	for i := range v.series {
 		if v.series[i].ID == id {
 			v.series[i] = cur
 			break
+		}
+	}
+}
+
+func kinoCountryList(countries []kinoNamed) string {
+	names := make([]string, 0, len(countries))
+	for _, country := range countries {
+		if country.Title != "" {
+			names = append(names, country.Title)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+func patchMovieAnimeMeta(item *movie, src kinoItem) {
+	if item == nil {
+		return
+	}
+	if country := kinoCountryList(src.Countries); country != "" {
+		item.Country = country
+	}
+	if src.Subtype != "" {
+		item.Subtype = src.Subtype
+	}
+}
+
+func patchSeriesAnimeMeta(item *series, src kinoItem) {
+	if item == nil {
+		return
+	}
+	if country := kinoCountryList(src.Countries); country != "" {
+		item.Country = country
+	}
+	if src.Subtype != "" {
+		item.Subtype = src.Subtype
+	}
+}
+
+func (k *kinoClient) fillAnimeMeta() error {
+	if k == nil {
+		return nil
+	}
+	k.mu.Lock()
+	if k.animeMeta || k.data.vod == nil {
+		k.mu.Unlock()
+		return nil
+	}
+	if k.updating || k.ctx.Err() != nil {
+		k.mu.Unlock()
+		return errKinoBusy
+	}
+	k.updating = true
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "Дописываю страны", "", 1, 20
+	v := k.data.vod.clone()
+	progress := make(map[string]kinoState, len(k.progress))
+	for kind, st := range k.progress {
+		progress[kind] = st
+	}
+	k.mu.Unlock()
+
+	err := k.walkAnimeMeta(v)
+	k.mu.Lock()
+	k.updating = false
+	k.jobStage, k.jobDetail, k.jobDone, k.jobTotal = "", "", 0, 0
+	if err == nil {
+		k.animeMeta = true
+	}
+	k.mu.Unlock()
+	if err != nil {
+		k.publishAndSave(v, progress)
+		return err
+	}
+	k.publishAndSave(v, progress)
+	log.Printf("kinopub: дописаны страны (%d фильмов, %d сериалов)", len(v.movies), len(v.series))
+	return nil
+}
+
+func (k *kinoClient) walkAnimeMeta(v *kinoVOD) error {
+	for _, kind := range kinoMovieTypes {
+		if err := k.walkAnimeMetaKind(v, kind, true); err != nil {
+			return err
+		}
+	}
+	for _, kind := range kinoShowTypes {
+		if err := k.walkAnimeMetaKind(v, kind, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (k *kinoClient) walkAnimeMetaKind(v *kinoVOD, kind string, movies bool) error {
+	for page := 1; ; page++ {
+		var result kinoPage
+		path := fmt.Sprintf("/v1/items?type=%s&page=%d", url.QueryEscape(kind), page)
+		if err := k.get(path, &result); err != nil {
+			return err
+		}
+		if result.Items == nil {
+			return errors.New("видеотека: в ответе нет списка")
+		}
+		for _, item := range result.Items {
+			v.patchExternalIDs(item, movies)
+		}
+		k.setKindProgress("Дописываю страны", kind, page, kinoPageTotal(result, page))
+		if doneKinoPage(result, page) || page >= kinoMaxPages || len(result.Items) == 0 {
+			return nil
+		}
+		select {
+		case <-k.ctx.Done():
+			return k.ctx.Err()
+		case <-time.After(400 * time.Millisecond):
 		}
 	}
 }

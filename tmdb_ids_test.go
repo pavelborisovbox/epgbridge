@@ -217,6 +217,56 @@ func TestTMDBNotFoundDoesNotStopMatch(t *testing.T) {
 	}
 }
 
+func TestAnimeCountryHidesCartoonWithoutAnimeWord(t *testing.T) {
+	if !animeSeriesVOD(series{Name: "Пощади меня, великий господин!", Genre: "Мультфильм", Country: "Китай"}, "") {
+		t.Fatal("chinese cartoon was not treated as anime")
+	}
+	if animeSeriesVOD(series{Name: "Мультсериал", Genre: "Мультфильм", Country: "США"}, "") {
+		t.Fatal("western cartoon was treated as anime")
+	}
+	if animeSeriesVOD(series{Name: "Дорама", Genre: "Драма", Country: "Япония"}, "") {
+		t.Fatal("japanese live action was treated as anime")
+	}
+}
+
+func TestKinoFillAnimeMeta(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/items" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.URL.Query().Get("type") == "serial" {
+			_, _ = w.Write([]byte(`{"items":[{"id":20,"title":"Пощади меня, великий господин!","genres":[{"title":"Мультфильм"}],"countries":[{"title":"Китай"}],"subtype":""}],"pagination":{"total":1,"current":1,"perpage":20,"total_items":1}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[],"pagination":{"total":1,"current":1,"perpage":20,"total_items":0}}`))
+	}))
+	defer api.Close()
+
+	id := kinoID("series", "20")
+	k := &kinoClient{
+		origin: api.URL, access: "x", api: api.Client(), ctx: context.Background(),
+		cachePath: filepath.Join(t.TempDir(), "kinopub.json"),
+		data: kinoData{vod: &kinoVOD{
+			series:  []series{{ID: id, FID: "20", Name: "Пощади меня, великий господин!", Genre: "Мультфильм"}},
+			shows:   map[string]series{id: {ID: id, FID: "20", Name: "Пощади меня, великий господин!", Genre: "Мультфильм"}},
+			showIDs: map[string]string{id: "20"},
+			byID:    map[string]movie{}, native: map[string]string{},
+		}},
+		progress: map[string]kinoState{"serial": {Done: true}},
+	}
+	if err := k.fillAnimeMeta(); err != nil {
+		t.Fatal(err)
+	}
+	got := k.snapshot().vod.shows[id]
+	if got.Country != "Китай" || !animeSeriesVOD(got, "") {
+		t.Fatalf("series meta = %+v", got)
+	}
+	if !k.animeMeta {
+		t.Fatal("anime meta pass was not marked done")
+	}
+}
+
 func TestKinoFillExternalIDs(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/items" {
