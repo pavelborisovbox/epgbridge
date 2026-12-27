@@ -47,6 +47,7 @@ type config struct {
 	KidsMaxAge           int
 	KidsTVGroups         []string
 	HideAnime            bool
+	HideAnimeKids        bool
 	CatalogRefreshEvery  time.Duration
 	TMDBAPIKey           string
 	TMDBBaseURL          string

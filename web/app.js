@@ -777,6 +777,9 @@ function renderOutput() {
     $("xtreamHideAnime").checked = !!vod.hideAnime;
   }
   if ($("kidsStats")) $("kidsStats").textContent = outputStatsText(vod.kidsMovies, vod.kidsSeries, vod.kidsChannels);
+  if ($("kidsHideAnime") && document.activeElement !== $("kidsHideAnime")) {
+    $("kidsHideAnime").checked = !!vod.kidsHideAnime;
+  }
   const base = lumeBase();
   $("m3uUrl").value = base ? base + "/playlist.m3u" : "Укажите public_url";
   $("epgUrl").value = base ? base + "/epg.xml.gz" : "Укажите public_url";
@@ -1867,6 +1870,23 @@ document.addEventListener("focusout", (ev) => {
 });
 document.addEventListener("scroll", hideIconTip, true);
 document.addEventListener("pointerdown", hideIconTip);
+
+$("kidsHideAnime").addEventListener("change", async () => {
+  const box = $("kidsHideAnime");
+  const hide = box.checked;
+  busy(true, "Обновляю плейлист Xtream Kids…");
+  try {
+    await api("/api/settings", { method: "POST", body: JSON.stringify({ hideAnimeKids: hide }) });
+    state.vod = { ...(state.vod || {}), kidsHideAnime: hide };
+    await load();
+    toast(hide ? "Аниме скрыто в детских фильмах и сериалах" : "Аниме снова в детских фильмах и сериалах");
+  } catch (err) {
+    box.checked = !hide;
+    toast(err.message);
+  } finally {
+    busy(false);
+  }
+});
 
 $("xtreamHideAnime").addEventListener("change", async () => {
   const box = $("xtreamHideAnime");

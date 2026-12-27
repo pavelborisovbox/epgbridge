@@ -124,6 +124,65 @@ func TestKidsXtreamIsolationAndAgeFilter(t *testing.T) {
 	}
 }
 
+func TestKidsHideAnimeRemovesMoviesAndSeries(t *testing.T) {
+	a := testApp()
+	a.cfg.KidsEnabled = true
+	a.cfg.KidsUsername = "kids"
+	a.cfg.KidsPassword = "secret"
+	a.cfg.KidsMaxAge = 12
+	a.cfg.HideAnimeKids = true
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{
+		data: kinoData{
+			vod: &kinoVOD{
+				movies: []movie{
+					{ID: "1", Name: "Мультик", Genre: "Мультфильм", Year: "2020"},
+					{ID: "2", Name: "Anime Movie", Genre: "Мультфильм", Year: "2021"},
+				},
+				series: []series{
+					{ID: "10", Name: "Мультсериал", Genre: "Мультфильм", Year: "2020"},
+					{ID: "11", Name: "Аниме сериал", Genre: "Мультфильм", Year: "2021"},
+				},
+				byID: map[string]movie{
+					"1": {ID: "1", Name: "Мультик", Genre: "Мультфильм"},
+					"2": {ID: "2", Name: "Anime Movie", Genre: "Мультфильм"},
+				},
+				shows: map[string]series{
+					"10": {ID: "10", Name: "Мультсериал", Genre: "Мультфильм"},
+					"11": {ID: "11", Name: "Аниме сериал", Genre: "Мультфильм"},
+				},
+			},
+		},
+	}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 6, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.ageRatings.set("movie:2", ageRatingEntry{Age: 6, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.ageRatings.set("series:10", ageRatingEntry{Age: 0, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+	a.ageRatings.set("series:11", ageRatingEntry{Age: 0, Source: "kinopoisk", Status: ageStatusOK, CheckedAt: time.Now()})
+
+	if got := a.kidsMovies(""); len(got) != 1 || got[0]["name"] != "Мультик" {
+		t.Fatalf("kids movies = %+v", got)
+	}
+	if got := a.kidsSeries(""); len(got) != 1 || got[0]["name"] != "Мультсериал" {
+		t.Fatalf("kids series = %+v", got)
+	}
+	if a.kidsMovieCount() != 1 || a.kidsSeriesCount() != 1 {
+		t.Fatalf("kids counts movies=%d series=%d", a.kidsMovieCount(), a.kidsSeriesCount())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/player_api.php?username=kids&password=secret&action=get_vod_info&vod_id=2", nil)
+	rec := httptest.NewRecorder()
+	a.handlePlayerAPI(rec, req)
+	if rec.Body.String() != "{}\n" && rec.Body.String() != "{}" {
+		t.Fatalf("kids anime vod info = %s", rec.Body.String())
+	}
+
+	a.cfg.HideAnime = true
+	a.cfg.HideAnimeKids = false
+	if got := a.kidsMovies(""); len(got) != 2 {
+		t.Fatalf("adult hide flag changed kids movies: %+v", got)
+	}
+}
+
 func TestAgeScanRateLimitFallback(t *testing.T) {
 	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusPaymentRequired)

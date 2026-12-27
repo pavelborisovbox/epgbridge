@@ -68,14 +68,14 @@ func (a *app) handlePlayerAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.xtreamSeries(r.Form.Get("category_id")))
 	case "get_vod_info":
 		id := firstNonEmpty(r.Form.Get("vod_id"), r.URL.Query().Get("vod_id"))
-		if a.animeMovieIDHidden(id) {
+		if a.animeMovieIDHiddenFor(id, a.hideAnimeForRole(role)) {
 			writeJSON(w, http.StatusOK, map[string]any{})
 			return
 		}
 		writeJSON(w, http.StatusOK, a.xtreamVODInfo(id))
 	case "get_series_info":
 		id := firstNonEmpty(r.Form.Get("series_id"), r.URL.Query().Get("series_id"))
-		if a.animeSeriesIDHidden(id) {
+		if a.animeSeriesIDHiddenFor(id, a.hideAnimeForRole(role)) {
 			writeJSON(w, http.StatusOK, map[string]any{"seasons": []any{}, "info": map[string]any{}, "episodes": map[string]any{}})
 			return
 		}
@@ -404,15 +404,17 @@ func (a *app) handlePlayback(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !a.xtreamAuth(user, pass) {
+	role := a.xtreamAuthRole(user, pass)
+	if role == xtreamRoleNone {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if kind == "movie" && a.animeMovieIDHidden(id) {
+	hideAnime := a.hideAnimeForRole(role)
+	if kind == "movie" && a.animeMovieIDHiddenFor(id, hideAnime) {
 		http.NotFound(w, r)
 		return
 	}
-	if kind == "series" && a.animeEpisodeHidden(id) {
+	if kind == "series" && a.animeEpisodeHiddenFor(id, hideAnime) {
 		http.NotFound(w, r)
 		return
 	}

@@ -288,10 +288,11 @@ func (a *app) kidsMovieCount() int {
 	if kino == nil {
 		return 0
 	}
+	categories := a.vodCategoryNames(true)
 	n := 0
 	seen := make(map[string]bool)
 	for _, item := range kino.movies {
-		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.animeMovieHidden(item, nil) {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.kidsAnimeMovieHidden(item, categories) {
 			continue
 		}
 		seen[item.ID] = true
@@ -307,10 +308,11 @@ func (a *app) kidsSeriesCount() int {
 	if kino == nil {
 		return 0
 	}
+	categories := a.vodCategoryNames(false)
 	n := 0
 	seen := make(map[string]bool)
 	for _, item := range kino.series {
-		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.animeSeriesHidden(item, nil) {
+		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) || a.kidsAnimeSeriesHidden(item, categories) {
 			continue
 		}
 		seen[item.ID] = true
@@ -328,12 +330,13 @@ func (a *app) kidsMovies(categoryID string) []map[string]any {
 	}
 	out := make([]map[string]any, 0)
 	seen := make(map[string]bool)
+	categories := a.vodCategoryNames(true)
 	num := 1
 	for _, item := range kino.movies {
 		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
 			continue
 		}
-		if a.animeMovieHidden(item, nil) {
+		if a.kidsAnimeMovieHidden(item, categories) {
 			continue
 		}
 		seen[item.ID] = true
@@ -377,12 +380,13 @@ func (a *app) kidsSeries(categoryID string) []map[string]any {
 	}
 	out := make([]map[string]any, 0)
 	seen := make(map[string]bool)
+	categories := a.vodCategoryNames(false)
 	num := 1
 	for _, item := range kino.series {
 		if seen[item.ID] || !isKidsItemCandidate(item.Genre, item.CategoryID) {
 			continue
 		}
-		if a.animeSeriesHidden(item, nil) {
+		if a.kidsAnimeSeriesHidden(item, categories) {
 			continue
 		}
 		seen[item.ID] = true

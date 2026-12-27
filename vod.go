@@ -104,6 +104,7 @@ func (a *app) vodStatusView() map[string]any {
 		"kidsSeries":     a.kidsSeriesCount(),
 		"kidsChannels":   a.kidsChannelCount(),
 		"hideAnime":      cfg.HideAnime,
+		"kidsHideAnime":  cfg.HideAnimeKids,
 		"xtreamMovies":   a.xtreamMovieCount(),
 		"xtreamSeries":   a.xtreamSeriesCount(),
 	}

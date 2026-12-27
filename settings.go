@@ -39,6 +39,7 @@ type localSettings struct {
 	KidsMaxAge           *int      `json:"kids_max_age,omitempty"`
 	KidsTVGroups         []string  `json:"kids_tv_groups,omitempty"`
 	HideAnime            bool      `json:"hide_anime,omitempty"`
+	HideAnimeKids        bool      `json:"hide_anime_kids,omitempty"`
 	PlaylistRefreshHours int       `json:"playlist_refresh_hours,omitempty"`
 	EPGRefreshHours      int       `json:"epg_refresh_hours,omitempty"`
 	CatalogRefreshHours  int       `json:"catalog_refresh_hours,omitempty"`
@@ -55,6 +56,7 @@ type settingsPayload struct {
 	KidsMaxAge           *int     `json:"kidsMaxAge"`
 	KidsTVGroups         []string `json:"kidsTvGroups"`
 	HideAnime            *bool    `json:"hideAnime"`
+	HideAnimeKids        *bool    `json:"hideAnimeKids"`
 	PortalLink           string   `json:"portalLink"`
 	PortalEnabled        *bool    `json:"portalEnabled"`
 	UspehURL             *string  `json:"uspehUrl"`
@@ -154,6 +156,7 @@ func (a *app) loadLocalSettings() {
 	}
 	a.cfg.KidsEnabled = stored.KidsEnabled
 	a.cfg.HideAnime = stored.HideAnime
+	a.cfg.HideAnimeKids = stored.HideAnimeKids
 	if strings.TrimSpace(stored.KidsUsername) != "" {
 		a.cfg.KidsUsername = strings.TrimSpace(stored.KidsUsername)
 	}
@@ -208,6 +211,7 @@ func (a *app) saveLocalSettings(cfg config) error {
 		KidsMaxAge:           &maxAge,
 		KidsTVGroups:         cfg.KidsTVGroups,
 		HideAnime:            cfg.HideAnime,
+		HideAnimeKids:        cfg.HideAnimeKids,
 		PlaylistRefreshHours: refreshHours(cfg.PlaylistRefreshEvery, 6),
 		EPGRefreshHours:      refreshHours(cfg.EPGRefreshEvery, 12),
 		CatalogRefreshHours:  refreshHours(cfg.CatalogRefreshEvery, 12),
@@ -268,6 +272,7 @@ func (a *app) settingsView() map[string]any {
 		"kidsMaxAge":           normalizeKidsMaxAge(cfg.KidsMaxAge),
 		"kidsTvGroups":         nonNilStrings(cfg.KidsTVGroups),
 		"hideAnime":            cfg.HideAnime,
+		"hideAnimeKids":        cfg.HideAnimeKids,
 		"playlistRefreshHours": refreshHours(cfg.PlaylistRefreshEvery, 6),
 		"epgRefreshHours":      refreshHours(cfg.EPGRefreshEvery, 12),
 		"catalogRefreshHours":  refreshHours(cfg.CatalogRefreshEvery, 12),
@@ -343,6 +348,9 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.HideAnime != nil {
 		next.HideAnime = *payload.HideAnime
+	}
+	if payload.HideAnimeKids != nil {
+		next.HideAnimeKids = *payload.HideAnimeKids
 	}
 	if payload.PortalEnabled != nil {
 		next.PortalDisabled = !*payload.PortalEnabled
@@ -464,6 +472,7 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	a.cfg.KidsEnabled, a.cfg.KidsUsername, a.cfg.KidsPassword = next.KidsEnabled, next.KidsUsername, next.KidsPassword
 	a.cfg.KidsMaxAge, a.cfg.KidsTVGroups = next.KidsMaxAge, next.KidsTVGroups
 	a.cfg.HideAnime = next.HideAnime
+	a.cfg.HideAnimeKids = next.HideAnimeKids
 	a.cfg.PortalLink, a.cfg.PortalDisabled = next.PortalLink, next.PortalDisabled
 	a.cfg.UspehDisabled = next.UspehDisabled
 	a.cfg.UspehURL, a.cfg.UspehToken = next.UspehURL, next.UspehToken

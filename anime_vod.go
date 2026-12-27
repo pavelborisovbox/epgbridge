@@ -4,6 +4,17 @@ func (a *app) hideAnimeVOD() bool {
 	return a.currentConfig().HideAnime
 }
 
+func (a *app) hideAnimeKids() bool {
+	return a.currentConfig().HideAnimeKids
+}
+
+func (a *app) hideAnimeForRole(role string) bool {
+	if role == xtreamRoleKids {
+		return a.hideAnimeKids()
+	}
+	return a.hideAnimeVOD()
+}
+
 func animeVOD(name, genre, category string) bool {
 	return isAnimeText(name, genre, category)
 }
@@ -39,6 +50,14 @@ func (a *app) animeMovieHidden(item movie, categories map[string]string) bool {
 
 func (a *app) animeSeriesHidden(item series, categories map[string]string) bool {
 	return a.hideAnimeVOD() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+}
+
+func (a *app) kidsAnimeMovieHidden(item movie, categories map[string]string) bool {
+	return a.hideAnimeKids() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
+}
+
+func (a *app) kidsAnimeSeriesHidden(item series, categories map[string]string) bool {
+	return a.hideAnimeKids() && animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 }
 
 func (a *app) xtreamMovieCount() int {
@@ -100,61 +119,73 @@ func (a *app) xtreamSeriesCount() int {
 }
 
 func (a *app) animeMovieIDHidden(id string) bool {
-	if !a.hideAnimeVOD() || id == "" {
+	return a.animeMovieIDHiddenFor(id, a.hideAnimeVOD())
+}
+
+func (a *app) animeMovieIDHiddenFor(id string, hide bool) bool {
+	if !hide || id == "" {
 		return false
 	}
 	categories := a.vodCategoryNames(true)
 	if extra := a.uspehSource().snapshot().vod; extra != nil {
 		if item, ok := extra.byID[id]; ok {
-			return a.animeMovieHidden(item, categories)
+			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 		}
 	}
 	if extra := a.kinoSource().snapshot().vod; extra != nil {
 		if item, ok := extra.byID[id]; ok {
-			return a.animeMovieHidden(item, categories)
+			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 		}
 	}
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	if cat := a.visibleCatalogLocked(); cat != nil {
 		if item, ok := cat.MovieByID[id]; ok {
-			return a.animeMovieHidden(item, categories)
+			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 		}
 	}
 	return false
 }
 
 func (a *app) animeSeriesIDHidden(id string) bool {
-	if !a.hideAnimeVOD() || id == "" {
+	return a.animeSeriesIDHiddenFor(id, a.hideAnimeVOD())
+}
+
+func (a *app) animeSeriesIDHiddenFor(id string, hide bool) bool {
+	if !hide || id == "" {
 		return false
 	}
 	categories := a.vodCategoryNames(false)
 	if extra := a.uspehSource().snapshot().vod; extra != nil {
 		if show, ok := extra.shows[id]; ok {
-			return a.animeSeriesHidden(show.info, categories)
+			return animeVOD(show.info.Name, show.info.Genre, categories[show.info.CategoryID])
 		}
 	}
 	if extra := a.kinoSource().snapshot().vod; extra != nil {
 		if item, ok := extra.shows[id]; ok {
-			return a.animeSeriesHidden(item, categories)
+			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 		}
 	}
 	a.vodMu.RLock()
 	defer a.vodMu.RUnlock()
 	if cat := a.visibleCatalogLocked(); cat != nil {
 		if item, ok := cat.SeriesByID[id]; ok {
-			return a.animeSeriesHidden(item, categories)
+			return animeVOD(item.Name, item.Genre, categories[item.CategoryID])
 		}
 	}
 	return false
 }
 
 func (a *app) animeEpisodeHidden(id string) bool {
-	if !a.hideAnimeVOD() || id == "" {
+	return a.animeEpisodeHiddenFor(id, a.hideAnimeVOD())
+}
+
+func (a *app) animeEpisodeHiddenFor(id string, hide bool) bool {
+	if !hide || id == "" {
 		return false
 	}
 	if len(id) > 5 {
-		if a.animeSeriesIDHidden(id[:len(id)-5]) {
+		if a.animeSeriesIDHiddenFor(id[:len(id)-5], true) {
 			return true
 		}
 	}
@@ -166,5 +197,5 @@ func (a *app) animeEpisodeHidden(id string) bool {
 		}
 	}
 	a.vodMu.RUnlock()
-	return seriesID != "" && a.animeSeriesIDHidden(seriesID)
+	return seriesID != "" && a.animeSeriesIDHiddenFor(seriesID, true)
 }
