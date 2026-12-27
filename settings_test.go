@@ -13,6 +13,33 @@ import (
 	"time"
 )
 
+func TestKidsForeignRatingsPersistSelection(t *testing.T) {
+	a := testApp()
+	a.cfg.DataDir = t.TempDir()
+	a.cfg.KidsMaxAge = 6
+	a.loadLocalSettings()
+	if got := a.currentConfig().kidsForeignRatings(); len(got) != 2 || got[0] != "G" || got[1] != "PG" {
+		t.Fatalf("default ratings = %v", got)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"kidsForeignRatings":["PG"]}`))
+	rec := httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save status = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := a.currentConfig().kidsForeignRatings(); len(got) != 1 || got[0] != "PG" {
+		t.Fatalf("saved ratings = %v", got)
+	}
+
+	b := testApp()
+	b.cfg.DataDir = a.cfg.DataDir
+	b.loadLocalSettings()
+	if got := b.currentConfig().kidsForeignRatings(); len(got) != 1 || got[0] != "PG" {
+		t.Fatalf("restored ratings = %v", got)
+	}
+}
+
 func TestRefreshHoursPersistAndRejectInvalid(t *testing.T) {
 	a := testApp()
 	a.cfg.DataDir = t.TempDir()
@@ -168,7 +195,7 @@ func TestCatalogSwitches(t *testing.T) {
 	defer stop()
 	u := &uspehClient{origin: a.cfg.UspehURL, token: a.cfg.UspehToken, ctx: ctx, stop: stop}
 	u.data.channels = []uspehChannel{{ID: "456", Name: "Live"}}
-	u.data.vod = &uspehVOD{movies: []movie{{ID: "789", Name: "Other"}}}
+	u.data.vod = &uspehVOD{movies: []movie{{ID: "789", Name: "Other", CategoryID: uspehID("category", "movie")}}}
 	a.uspeh = u
 	if err := a.saveCatalog(a.cat); err != nil {
 		t.Fatal(err)

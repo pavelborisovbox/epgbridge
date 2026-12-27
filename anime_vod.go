@@ -93,23 +93,8 @@ func (a *app) kidsAnimeSeriesHidden(item series, categories map[string]string) b
 }
 
 func (a *app) xtreamMovieCount() int {
-	extra := a.uspehSource().snapshot().vod
-	kino := a.kinoSource().snapshot().vod
 	categories := a.vodCategoryNames(true)
-	a.vodMu.RLock()
-	defer a.vodMu.RUnlock()
-	var movies []movie
-	if cat := a.visibleCatalogLocked(); cat != nil {
-		movies = append(movies, cat.vodMovies()...)
-	}
-	if extra != nil {
-		movies = append(movies, extra.movies...)
-	}
-	if kino != nil {
-		movies = append(movies, kino.freshMovies...)
-		movies = append(movies, kino.popMovies...)
-		movies = append(movies, kino.movies...)
-	}
+	movies := a.catalogMovies()
 	seen := make(map[string]bool, len(movies))
 	n := 0
 	for _, item := range movies {
@@ -123,20 +108,7 @@ func (a *app) xtreamMovieCount() int {
 }
 
 func (a *app) xtreamSeriesCount() int {
-	var items []series
-	a.vodMu.RLock()
-	if cat := a.visibleCatalogLocked(); cat != nil {
-		items = append(items, cat.Grouped...)
-	}
-	a.vodMu.RUnlock()
-	if extra := a.uspehSource().snapshot().vod; extra != nil {
-		items = append(items, extra.series...)
-	}
-	if extra := a.kinoSource().snapshot().vod; extra != nil {
-		items = append(items, extra.freshSeries...)
-		items = append(items, extra.popSeries...)
-		items = append(items, extra.series...)
-	}
+	items, _ := a.catalogSeries()
 	categories := a.vodCategoryNames(false)
 	seen := make(map[string]bool, len(items))
 	n := 0

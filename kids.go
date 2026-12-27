@@ -271,16 +271,87 @@ func (a *app) kidsCategories(vod bool) []map[string]any {
 	}
 }
 
+var kidsForeignRatingChoices = []string{"G", "PG", "PG-13", "R"}
+
+func normalizeKidsForeignRatings(in []string) []string {
+	want := map[string]bool{}
+	for _, raw := range in {
+		rating := strings.ToUpper(strings.TrimSpace(raw))
+		if rating == "PG13" {
+			rating = "PG-13"
+		}
+		for _, choice := range kidsForeignRatingChoices {
+			if rating == choice {
+				want[choice] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(kidsForeignRatingChoices))
+	for _, choice := range kidsForeignRatingChoices {
+		if want[choice] {
+			out = append(out, choice)
+		}
+	}
+	return out
+}
+
+func defaultKidsForeignRatings(maxAge int) []string {
+	maxAge = normalizeKidsMaxAge(maxAge)
+	out := []string{"G"}
+	if maxAge >= 6 {
+		out = append(out, "PG")
+	}
+	if maxAge >= 12 {
+		out = append(out, "PG-13")
+	}
+	return out
+}
+
+func (cfg config) kidsForeignRatings() []string {
+	if cfg.KidsForeignRatings == nil {
+		return defaultKidsForeignRatings(cfg.KidsMaxAge)
+	}
+	return normalizeKidsForeignRatings(cfg.KidsForeignRatings)
+}
+
+func foreignRatingGroup(entry ageRatingEntry) string {
+	switch {
+	case entry.Age <= 0:
+		return "G"
+	case entry.Age <= 6:
+		return "PG"
+	case entry.Age <= 12:
+		return "PG-13"
+	default:
+		return "R"
+	}
+}
+
+func (a *app) kidsRatingAllowed(entry ageRatingEntry) bool {
+	if entry.Status != ageStatusOK {
+		return false
+	}
+	if ageIsRussian(entry) {
+		return entry.Age <= normalizeKidsMaxAge(a.currentConfig().KidsMaxAge)
+	}
+	group := foreignRatingGroup(entry)
+	for _, want := range a.currentConfig().kidsForeignRatings() {
+		if want == group {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) kidsAgeAllowed(key string) bool {
 	if a.ageRatings == nil {
 		return false
 	}
-	maxAge := normalizeKidsMaxAge(a.currentConfig().KidsMaxAge)
 	entry, ok := a.ageRatings.get(key)
-	if !ok || entry.Status != ageStatusOK {
+	if !ok {
 		return false
 	}
-	return entry.Age <= maxAge
+	return a.kidsRatingAllowed(entry)
 }
 
 func (a *app) kidsMovieCount() int {

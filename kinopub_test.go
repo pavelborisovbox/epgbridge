@@ -81,7 +81,7 @@ func TestKinoXtream(t *testing.T) {
 	if len(cats) != 4 {
 		t.Fatalf("movie categories = %d, want 4", len(cats))
 	}
-	if cats[1]["category_name"] != "Новинки" || cats[2]["category_name"] != "Популярное" || cats[3]["category_name"] != kinoName {
+	if cats[0]["category_name"] != "Новинки" || cats[1]["category_name"] != "Популярное" || cats[2]["category_name"] != kinoName {
 		t.Fatalf("unexpected movie categories: %v", cats)
 	}
 	if len(a.xtreamLiveCategories()) != 0 || len(live) != 0 || len(movies) != 1 || len(shows) != 1 {

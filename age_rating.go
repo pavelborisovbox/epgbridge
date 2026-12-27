@@ -512,7 +512,8 @@ func (a *app) kidsCandidates() []ageRatingCandidate {
 
 func (a *app) kidsStatus() map[string]any {
 	cands := a.kidsCandidates()
-	maxAge := normalizeKidsMaxAge(a.currentConfig().KidsMaxAge)
+	cfg := a.currentConfig()
+	maxAge := normalizeKidsMaxAge(cfg.KidsMaxAge)
 	checked, passed, pending := 0, 0, 0
 	russian, temporary, waitingRussian := 0, 0, 0
 	kpKey := strings.TrimSpace(a.currentConfig().KinopoiskAPIKey) != ""
@@ -540,7 +541,7 @@ func (a *app) kidsStatus() map[string]any {
 			e, ok := a.ageRatings.entries[c.Key]
 			if ok {
 				checked++
-				if e.Status == ageStatusOK && e.Age <= maxAge {
+				if a.kidsRatingAllowed(e) {
 					passed++
 				}
 				if ageIsRussian(e) {

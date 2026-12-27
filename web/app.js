@@ -485,7 +485,7 @@ function setView() {
   const titles = {
     channels: ["Каналы", "Группы и каналы перетаскиваются за ручку слева. Поиск ищет по всей библиотеке."],
     sources: ["Источники", "Добавьте один или несколько плейлистов и гидов. Ссылки хранятся только на сервере."],
-    library: ["Видеотека", "VPortal, Успех ТВ и КиноПаб можно подключить вместе или по отдельности. В Lume используйте Xtream."],
+    library: ["Видеотека", "КиноПаб — основной каталог. VPortal и Успех ТВ добавляют только то, чего в КиноПаб нет. В Lume используйте Xtream."],
     output: ["Выход для Lume", "Скопируйте ссылки и при необходимости сохраните резервную копию правок."],
   };
   $("pageTitle").textContent = titles[view][0];
@@ -1267,7 +1267,7 @@ function renderVOD() {
   if (summary) {
     summary.textContent = vod.updating
       ? "Каталог обновляется…"
-      : `${vod.movies || 0} фильмов · ${vod.series || 0} сериалов`;
+      : `${vod.xtreamMovies ?? vod.movies ?? 0} фильмов · ${vod.xtreamSeries ?? vod.series ?? 0} сериалов`;
   }
   const u = vod.uspeh;
   const status = $("uspehState");
@@ -1359,6 +1359,19 @@ function setKidsFieldsVisible(visible) {
   fields.classList.toggle("grid", !!visible);
 }
 
+function kidsForeignRatings() {
+  return [...document.querySelectorAll("[data-kids-rating]")]
+    .filter((input) => input.checked)
+    .map((input) => input.dataset.kidsRating);
+}
+
+function setKidsForeignRatings(list) {
+  const selected = new Set(Array.isArray(list) ? list : []);
+  document.querySelectorAll("[data-kids-rating]").forEach((input) => {
+    input.checked = selected.has(input.dataset.kidsRating);
+  });
+}
+
 const refreshHourChoices = [1, 3, 6, 9, 12, 24];
 
 function fillRefreshSelect(id, value, fallback) {
@@ -1412,6 +1425,7 @@ function applySettingsView(data) {
   $("kidsUsername").value = data.kidsUsername || "kids";
   $("kidsPassword").placeholder = data.kidsPasswordSet ? "отдельный пароль сохранён" : "как основной";
   $("kidsMaxAge").value = String(data.kidsMaxAge ?? 12);
+  setKidsForeignRatings(data.kidsForeignRatings);
   $("kidsTvGroups").value = (data.kidsTvGroups || []).join(", ");
   loadKidsStatus();
   renderSourceSwitch("portal", data.portalConfigured, data.portalEnabled);
@@ -1450,6 +1464,7 @@ function settingsSnapshot() {
     kidsUsername: $("kidsUsername").value.trim(),
     kidsPassword: $("kidsPassword").value.trim(),
     kidsMaxAge: Number($("kidsMaxAge").value),
+    kidsForeignRatings: kidsForeignRatings().join(","),
     kidsTvGroups: $("kidsTvGroups").value.split(",").map((s) => s.trim()).filter(Boolean).join(", "),
     portalLink: $("portalLink").value.trim(),
     uspehUrl: $("uspehUrl").value.trim(),
@@ -1634,6 +1649,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
         kidsUsername: $("kidsUsername").value.trim(),
         kidsPassword: $("kidsPassword").value.trim(),
         kidsMaxAge: Number($("kidsMaxAge").value),
+        kidsForeignRatings: kidsForeignRatings(),
         kidsTvGroups: $("kidsTvGroups").value.split(",").map(s => s.trim()).filter(Boolean),
         portalLink: $("portalLink").value.trim(),
         uspehUrl: $("uspehUrl").value.trim() || undefined,

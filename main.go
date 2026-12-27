@@ -45,6 +45,7 @@ type config struct {
 	KidsUsername         string
 	KidsPassword         string
 	KidsMaxAge           int
+	KidsForeignRatings   []string
 	KidsTVGroups         []string
 	HideAnime            bool
 	HideAnimeKids        bool

@@ -305,6 +305,16 @@
                 </select>
               </label>
             </div>
+            <div class="grid gap-2">
+              <p class="text-sm">Иностранные рейтинги в плейлисте</p>
+              <div class="flex flex-wrap gap-3">
+                <label class="flex items-center gap-2 text-sm"><input id="kidsRatingG" type="checkbox" class="checkbox" data-kids-rating="G"> G</label>
+                <label class="flex items-center gap-2 text-sm"><input id="kidsRatingPG" type="checkbox" class="checkbox" data-kids-rating="PG"> PG</label>
+                <label class="flex items-center gap-2 text-sm"><input id="kidsRatingPG13" type="checkbox" class="checkbox" data-kids-rating="PG-13"> PG-13</label>
+                <label class="flex items-center gap-2 text-sm"><input id="kidsRatingR" type="checkbox" class="checkbox" data-kids-rating="R"> R</label>
+              </div>
+              <p class="text-sm text-base-content/60">Российский рейтинг сравнивается с выбранным возрастом. Для PG также учитываются TV-PG и TV-Y7, для G — TV-Y и TV-G, для PG-13 — TV-14, для R — TV-MA и NC-17.</p>
+            </div>
             <label class="grid gap-1 text-sm">Детские группы ТВ
               <input id="kidsTvGroups" type="text" autocomplete="off" placeholder="пусто — все группы с «дет»" class="input w-full">
             </label>

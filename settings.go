@@ -37,6 +37,7 @@ type localSettings struct {
 	KidsUsername         string    `json:"kids_username,omitempty"`
 	KidsPassword         string    `json:"kids_password,omitempty"`
 	KidsMaxAge           *int      `json:"kids_max_age,omitempty"`
+	KidsForeignRatings   *[]string `json:"kids_foreign_ratings,omitempty"`
 	KidsTVGroups         []string  `json:"kids_tv_groups,omitempty"`
 	HideAnime            bool      `json:"hide_anime,omitempty"`
 	HideAnimeKids        bool      `json:"hide_anime_kids,omitempty"`
@@ -54,6 +55,7 @@ type settingsPayload struct {
 	KidsUsername         string   `json:"kidsUsername"`
 	KidsPassword         string   `json:"kidsPassword"`
 	KidsMaxAge           *int     `json:"kidsMaxAge"`
+	KidsForeignRatings   []string `json:"kidsForeignRatings"`
 	KidsTVGroups         []string `json:"kidsTvGroups"`
 	HideAnime            *bool    `json:"hideAnime"`
 	HideAnimeKids        *bool    `json:"hideAnimeKids"`
@@ -166,6 +168,9 @@ func (a *app) loadLocalSettings() {
 	if stored.KidsMaxAge != nil {
 		a.cfg.KidsMaxAge = normalizeKidsMaxAge(*stored.KidsMaxAge)
 	}
+	if stored.KidsForeignRatings != nil {
+		a.cfg.KidsForeignRatings = normalizeKidsForeignRatings(*stored.KidsForeignRatings)
+	}
 	if stored.KidsTVGroups != nil {
 		a.cfg.KidsTVGroups = cleanStringList(stored.KidsTVGroups)
 	}
@@ -185,6 +190,7 @@ func (a *app) loadLocalSettings() {
 
 func (a *app) saveLocalSettings(cfg config) error {
 	maxAge := normalizeKidsMaxAge(cfg.KidsMaxAge)
+	foreignRatings := cfg.kidsForeignRatings()
 	stored := localSettings{
 		PublicURL:            cfg.PublicURL,
 		XtreamUsername:       cfg.XtreamUsername,
@@ -209,6 +215,7 @@ func (a *app) saveLocalSettings(cfg config) error {
 		KidsUsername:         cfg.KidsUsername,
 		KidsPassword:         cfg.KidsPassword,
 		KidsMaxAge:           &maxAge,
+		KidsForeignRatings:   &foreignRatings,
 		KidsTVGroups:         cfg.KidsTVGroups,
 		HideAnime:            cfg.HideAnime,
 		HideAnimeKids:        cfg.HideAnimeKids,
@@ -270,6 +277,7 @@ func (a *app) settingsView() map[string]any {
 		"kidsUsername":         firstNonEmpty(cfg.KidsUsername, "kids"),
 		"kidsPasswordSet":      cfg.KidsPassword != "",
 		"kidsMaxAge":           normalizeKidsMaxAge(cfg.KidsMaxAge),
+		"kidsForeignRatings":   cfg.kidsForeignRatings(),
 		"kidsTvGroups":         nonNilStrings(cfg.KidsTVGroups),
 		"hideAnime":            cfg.HideAnime,
 		"hideAnimeKids":        cfg.HideAnimeKids,
@@ -342,6 +350,9 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	applySecretUpdate(&next.KidsPassword, payload.KidsPassword, false)
 	if payload.KidsMaxAge != nil {
 		next.KidsMaxAge = normalizeKidsMaxAge(*payload.KidsMaxAge)
+	}
+	if payload.KidsForeignRatings != nil {
+		next.KidsForeignRatings = normalizeKidsForeignRatings(payload.KidsForeignRatings)
 	}
 	if payload.KidsTVGroups != nil {
 		next.KidsTVGroups = cleanStringList(payload.KidsTVGroups)
@@ -470,7 +481,7 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	a.cfg.PublicURL = next.PublicURL
 	a.cfg.XtreamUsername, a.cfg.XtreamPassword = next.XtreamUsername, next.XtreamPassword
 	a.cfg.KidsEnabled, a.cfg.KidsUsername, a.cfg.KidsPassword = next.KidsEnabled, next.KidsUsername, next.KidsPassword
-	a.cfg.KidsMaxAge, a.cfg.KidsTVGroups = next.KidsMaxAge, next.KidsTVGroups
+	a.cfg.KidsMaxAge, a.cfg.KidsForeignRatings, a.cfg.KidsTVGroups = next.KidsMaxAge, next.KidsForeignRatings, next.KidsTVGroups
 	a.cfg.HideAnime = next.HideAnime
 	a.cfg.HideAnimeKids = next.HideAnimeKids
 	a.cfg.PortalLink, a.cfg.PortalDisabled = next.PortalLink, next.PortalDisabled

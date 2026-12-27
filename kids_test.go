@@ -123,6 +123,18 @@ func TestKidsXtreamIsolationAndAgeFilter(t *testing.T) {
 	if view["kidsUsername"] != "kids" {
 		t.Fatalf("kids username = %v", view["kidsUsername"])
 	}
+
+	a.cfg.KidsForeignRatings = []string{"PG"}
+	if got := a.kidsSeries(""); len(got) != 0 {
+		t.Fatalf("G rating stayed after only PG was selected: %+v", got)
+	}
+	if got := a.kidsMovies(""); len(got) != 1 || got[0]["name"] != "Мультик 6+" {
+		t.Fatalf("russian rating dropped from kids movies: %+v", got)
+	}
+	a.ageRatings.set("series:10", ageRatingEntry{Age: 6, Source: "omdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+	if got := a.kidsSeries(""); len(got) != 1 || got[0]["name"] != "Мультсериал 0+" {
+		t.Fatalf("selected PG rating was not allowed: %+v", got)
+	}
 }
 
 func TestKidsHideAnimeRemovesMoviesAndSeries(t *testing.T) {
