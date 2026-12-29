@@ -6,14 +6,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type keyCheckPayload struct {
-	TMDBAPIKey      string `json:"tmdbApiKey"`
-	IMDbAPIKey      string `json:"imdbApiKey"`
-	KinopoiskAPIKey string `json:"kinopoiskApiKey"`
+	TMDBAPIKey       string   `json:"tmdbApiKey"`
+	IMDbAPIKey       string   `json:"imdbApiKey"`
+	KinopoiskAPIKey  string   `json:"kinopoiskApiKey"`
+	KinopoiskAPIKeys []string `json:"kinopoiskApiKeys"`
 }
 
 func (a *app) handleSettingsCheck(w http.ResponseWriter, r *http.Request) {
@@ -27,12 +29,23 @@ func (a *app) handleSettingsCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := a.currentConfig()
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	kpKeys := cfg.kinopoiskKeys()
+	if typed := normalizeKinopoiskKeys(append(parseKinopoiskKeys(payload.KinopoiskAPIKey), payload.KinopoiskAPIKeys...)); len(typed) > 0 {
+		kpKeys = normalizeKinopoiskKeys(append(kpKeys, typed...))
+	}
+	timeout := 12 * time.Second
+	if extra := len(kpKeys) - 1; extra > 0 {
+		timeout += time.Duration(extra) * 8 * time.Second
+		if timeout > 40*time.Second {
+			timeout = 40 * time.Second
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tmdb":      a.checkTMDBKey(ctx, firstNonEmpty(payload.TMDBAPIKey, cfg.TMDBAPIKey)),
 		"imdb":      a.checkOMDbKey(ctx, firstNonEmpty(payload.IMDbAPIKey, cfg.IMDbAPIKey)),
-		"kinopoisk": a.checkKinopoiskKey(ctx, firstNonEmpty(payload.KinopoiskAPIKey, cfg.KinopoiskAPIKey)),
+		"kinopoisk": a.checkKinopoiskKeys(ctx, kpKeys),
 	})
 }
 
@@ -69,21 +82,50 @@ func (a *app) checkOMDbKey(ctx context.Context, key string) map[string]any {
 }
 
 func (a *app) checkKinopoiskKey(ctx context.Context, key string) map[string]any {
-	key = strings.TrimSpace(key)
-	if key == "" {
+	return a.checkKinopoiskKeys(ctx, parseKinopoiskKeys(key))
+}
+
+func (a *app) checkKinopoiskKeys(ctx context.Context, keys []string) map[string]any {
+	keys = normalizeKinopoiskKeys(keys)
+	if len(keys) == 0 {
 		return keyCheckResult(false, "ключ не задан")
 	}
-	values := url.Values{}
-	values.Set("keyword", "Династия")
-	values.Set("page", "1")
-	var payload kinopoiskSearchResponse
-	if err := a.kinopoiskGETWithKey(ctx, "/api/v2.1/films/search-by-keyword", values, key, &payload); err != nil {
-		if strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "403") {
-			return keyCheckResult(false, "ключ Кинопоиска не принят")
+	okCount := 0
+	var lastFail string
+	for _, key := range keys {
+		values := url.Values{}
+		values.Set("keyword", "Династия")
+		values.Set("page", "1")
+		var payload kinopoiskSearchResponse
+		if err := a.kinopoiskGETWithKey(ctx, "/api/v2.1/films/search-by-keyword", values, key, &payload); err != nil {
+			if strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "403") {
+				lastFail = "ключ Кинопоиска не принят"
+				continue
+			}
+			lastFail = "не удалось проверить ключ Кинопоиска"
+			continue
 		}
-		return keyCheckResult(false, "не удалось проверить ключ Кинопоиска")
+		okCount++
 	}
-	return keyCheckResult(true, "ключ Кинопоиска работает")
+	if len(keys) == 1 {
+		if okCount == 1 {
+			return keyCheckResult(true, "ключ Кинопоиска работает")
+		}
+		if lastFail == "" {
+			lastFail = "ключ Кинопоиска не принят"
+		}
+		return keyCheckResult(false, lastFail)
+	}
+	if okCount == len(keys) {
+		return keyCheckResult(true, "все ключи Кинопоиска работают")
+	}
+	if okCount > 0 {
+		return keyCheckResult(true, "работают "+strconv.Itoa(okCount)+" из "+strconv.Itoa(len(keys))+" ключей Кинопоиска")
+	}
+	if lastFail == "" {
+		lastFail = "ключи Кинопоиска не приняты"
+	}
+	return keyCheckResult(false, lastFail)
 }
 
 func keyCheckResult(ok bool, message string) map[string]any {

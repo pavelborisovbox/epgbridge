@@ -520,3 +520,108 @@ func TestAgeScanManualStartIgnoresScheduledPause(t *testing.T) {
 	}
 	t.Fatal("manual scan did not store a rating")
 }
+
+func TestKinopoiskFallsBackToNextKeyOnLimit(t *testing.T) {
+	var keys []string
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("X-API-KEY")
+		keys = append(keys, key)
+		if key == "kp-one" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if r.URL.Path != "/api/v2.2/films/482" {
+			t.Errorf("kinopoisk path = %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"ratingAgeLimits": "age12"})
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.setKinopoiskKeys([]string{"kp-one", "kp-two"})
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный", KinopoiskID: "482"}},
+	}}}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 6, Source: "tmdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+
+	a.runKidsAgeScan(context.Background())
+
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || !ageIsRussian(entry) || entry.Age != 12 || entry.Source != "kinopoisk" {
+		t.Fatalf("entry = %+v ok=%v, want Russian age 12 from the second key", entry, ok)
+	}
+	if len(keys) != 2 || keys[0] != "kp-one" || keys[1] != "kp-two" {
+		t.Fatalf("keys used = %v", keys)
+	}
+	a.ageRatings.mu.RLock()
+	paused := time.Now().Before(a.ageRatings.kpPaused)
+	firstPaused := time.Now().Before(a.ageRatings.kpPausedKeys["kp-one"])
+	a.ageRatings.mu.RUnlock()
+	if paused {
+		t.Fatal("Kinopoisk should keep working while another key is available")
+	}
+	if !firstPaused {
+		t.Fatal("the exhausted key should be paused")
+	}
+}
+
+func TestKinopoiskPausesWhenAllKeysReachLimit(t *testing.T) {
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.setKinopoiskKeys([]string{"kp-one", "kp-two"})
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный", KinopoiskID: "482"}},
+	}}}
+	a.ageRatings.set("movie:1", ageRatingEntry{Age: 6, Source: "tmdb", Country: "US", Status: ageStatusOK, CheckedAt: time.Now()})
+
+	a.runKidsAgeScan(context.Background())
+
+	a.ageRatings.mu.RLock()
+	paused := time.Now().Before(a.ageRatings.kpPaused)
+	a.ageRatings.mu.RUnlock()
+	if !paused {
+		t.Fatal("Kinopoisk should pause after every key reaches the daily limit")
+	}
+}
+
+func TestKinopoiskUsesFreshKeyWhileAnotherIsPaused(t *testing.T) {
+	var used string
+	kpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		used = r.Header.Get("X-API-KEY")
+		_ = json.NewEncoder(w).Encode(map[string]string{"ratingAgeLimits": "age6"})
+	}))
+	defer kpSrv.Close()
+
+	a := testApp()
+	a.cfg.PortalDisabled = true
+	a.cfg.setKinopoiskKeys([]string{"kp-old", "kp-new"})
+	a.cfg.KinopoiskBaseURL = kpSrv.URL
+	a.ageRatings = newAgeRatingStore(t.TempDir())
+	a.ageRatings.mu.Lock()
+	a.ageRatings.kpPaused = time.Now().Add(12 * time.Hour)
+	a.ageRatings.kpPausedKeys = map[string]time.Time{"kp-old": a.ageRatings.kpPaused}
+	a.ageRatings.mu.Unlock()
+	a.kino = &kinoClient{data: kinoData{vod: &kinoVOD{
+		movies: []movie{{ID: "1", Name: "Херши", Year: "2026", Genre: "Семейный", KinopoiskID: "482"}},
+	}}}
+
+	a.runKidsAgeScan(context.Background())
+
+	if used != "kp-new" {
+		t.Fatalf("used key = %q, want kp-new", used)
+	}
+	entry, ok := a.ageRatings.get("movie:1")
+	if !ok || entry.Age != 6 || entry.Source != "kinopoisk" {
+		t.Fatalf("entry = %+v ok=%v", entry, ok)
+	}
+}

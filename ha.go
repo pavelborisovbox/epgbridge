@@ -73,8 +73,8 @@ func applyHAOptions(cfg *config) {
 	if strings.TrimSpace(opt.IMDbAPIKey) != "" {
 		cfg.IMDbAPIKey = strings.TrimSpace(opt.IMDbAPIKey)
 	}
-	if strings.TrimSpace(opt.KinopoiskAPIKey) != "" {
-		cfg.KinopoiskAPIKey = strings.TrimSpace(opt.KinopoiskAPIKey)
+	if keys := parseKinopoiskKeys(opt.KinopoiskAPIKey); len(keys) > 0 {
+		cfg.setKinopoiskKeys(keys)
 	}
 	if origin, err := normalizeUspehURL(opt.UspehURL); err == nil {
 		cfg.UspehURL = origin

@@ -342,10 +342,13 @@
               </label>
               <label id="clearImdbRow" class="hidden items-center gap-2 text-sm"><input id="clearImdb" type="checkbox" class="checkbox"> Удалить ключ OMDb</label>
               <p id="imdbCheck" class="hidden text-sm text-base-content/60"></p>
-              <label class="grid gap-1 text-sm">Кинопоиск
-                <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" class="input w-full">
-              </label>
-              <label id="clearKinopoiskRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopoisk" type="checkbox" class="checkbox"> Удалить ключ Кинопоиска</label>
+              <div class="grid gap-1 text-sm">
+                <span>Кинопоиск</span>
+                <p class="text-sm text-base-content/60">Можно сохранить несколько ключей. Когда у одного закончится дневной лимит, проверка продолжится со следующим.</p>
+                <div id="kinopoiskKeyList" class="grid gap-2"></div>
+                <input id="kinopoiskApiKey" type="password" autocomplete="off" placeholder="ключ не задан" aria-label="Ключ Кинопоиска" class="input w-full">
+              </div>
+              <label id="clearKinopoiskRow" class="hidden items-center gap-2 text-sm"><input id="clearKinopoisk" type="checkbox" class="checkbox"> Удалить ключи Кинопоиска</label>
               <p id="kinopoiskCheck" class="hidden text-sm text-base-content/60"></p>
             </div>
           </details>

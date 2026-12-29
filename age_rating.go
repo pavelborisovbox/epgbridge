@@ -104,19 +104,21 @@ type ageRatingCandidate struct {
 type ageRatingStore struct {
 	path string
 
-	mu           sync.RWMutex
-	entries      map[string]ageRatingEntry
-	running      bool
-	currentTitle string
-	scanPos      int
-	scanTotal    int
-	tmdbPaused   time.Time
-	kpPaused     time.Time
-	omdbPaused   time.Time
-	nextRunAt    time.Time
-	resumeTimer  *time.Timer
-	lastError    string
-	dirty        int
+	mu             sync.RWMutex
+	entries        map[string]ageRatingEntry
+	running        bool
+	currentTitle   string
+	scanPos        int
+	scanTotal      int
+	tmdbPaused     time.Time
+	kpPaused       time.Time
+	kpPausedKeys   map[string]time.Time
+	kpRejectedKeys map[string]bool
+	omdbPaused     time.Time
+	nextRunAt      time.Time
+	resumeTimer    *time.Timer
+	lastError      string
+	dirty          int
 }
 
 func newAgeRatingStore(dataDir string) *ageRatingStore {
@@ -309,10 +311,49 @@ func kinopoiskTitleMatch(candName, nameRu, nameEn string) bool {
 }
 
 func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (int, bool, bool, error) {
-	cfg := a.currentConfig()
-	if strings.TrimSpace(cfg.KinopoiskAPIKey) == "" {
+	if !a.currentConfig().hasKinopoiskKey() {
 		return 0, false, false, nil
 	}
+	keys := a.readyKinopoiskKeys()
+	if len(keys) == 0 {
+		if !a.kinopoiskResumeAt().IsZero() {
+			return 0, false, false, errAgeRateLimit
+		}
+		return 0, false, false, errAgeAuth
+	}
+	var lastErr error
+	sawLimit, sawAuth := false, false
+	for _, key := range keys {
+		age, russian, ok, err := a.lookupKinopoiskAgeWithKey(ctx, cand, key)
+		switch {
+		case err == nil:
+			return age, russian, ok, nil
+		case errors.Is(err, errAgeRateLimit):
+			a.pauseKinopoiskKey(key)
+			sawLimit = true
+			lastErr = err
+		case errors.Is(err, errAgeAuth):
+			a.rejectKinopoiskKey(key)
+			sawAuth = true
+			lastErr = err
+		default:
+			return 0, false, false, err
+		}
+	}
+	if sawLimit {
+		return 0, false, false, errAgeRateLimit
+	}
+	if sawAuth {
+		return 0, false, false, errAgeAuth
+	}
+	if lastErr != nil {
+		return 0, false, false, lastErr
+	}
+	return 0, false, false, nil
+}
+
+func (a *app) lookupKinopoiskAgeWithKey(ctx context.Context, cand ageRatingCandidate, key string) (int, bool, bool, error) {
+	cfg := a.currentConfig()
 	kpID := strings.TrimSpace(cand.KinopoiskID)
 	base := strings.TrimRight(firstNonEmpty(cfg.KinopoiskBaseURL, defaultKinopoiskBaseURL), "/")
 	if kpID == "" {
@@ -336,7 +377,7 @@ func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (
 			return 0, false, false, err
 		}
 		if err := a.ageHTTPGet(ctx, base+"/api/v2.1/films/search-by-keyword?"+q.Encode(), map[string]string{
-			"X-API-KEY": cfg.KinopoiskAPIKey,
+			"X-API-KEY": key,
 		}, &searchResp); err != nil {
 			return 0, false, false, err
 		}
@@ -364,7 +405,7 @@ func (a *app) lookupKinopoiskAge(ctx context.Context, cand ageRatingCandidate) (
 		return 0, false, false, err
 	}
 	if err := a.ageHTTPGet(ctx, base+"/api/v2.2/films/"+url.PathEscape(kpID), map[string]string{
-		"X-API-KEY": cfg.KinopoiskAPIKey,
+		"X-API-KEY": key,
 	}, &film); err != nil {
 		return 0, false, false, err
 	}
@@ -516,11 +557,11 @@ func (a *app) kidsStatus() map[string]any {
 	maxAge := normalizeKidsMaxAge(cfg.KidsMaxAge)
 	checked, passed, pending := 0, 0, 0
 	russian, temporary, waitingRussian := 0, 0, 0
-	kpKey := strings.TrimSpace(a.currentConfig().KinopoiskAPIKey) != ""
+	kpKey := a.currentConfig().hasKinopoiskKey()
 	running := false
 	currentTitle := ""
 	scanPos, scanTotal := 0, 0
-	kpPaused, omdbPaused, tmdbPaused := false, false, false
+	kpPaused, omdbPaused, tmdbPaused := !a.kinopoiskResumeAt().IsZero(), false, false
 	nextRunAt := ""
 	lastErr := ""
 	now := time.Now()
@@ -530,7 +571,6 @@ func (a *app) kidsStatus() map[string]any {
 		currentTitle = a.ageRatings.currentTitle
 		scanPos = a.ageRatings.scanPos
 		scanTotal = a.ageRatings.scanTotal
-		kpPaused = now.Before(a.ageRatings.kpPaused)
 		omdbPaused = now.Before(a.ageRatings.omdbPaused)
 		tmdbPaused = now.Before(a.ageRatings.tmdbPaused)
 		if !running && now.Before(a.ageRatings.nextRunAt) {
@@ -626,10 +666,10 @@ func (a *app) ageScanNeeded() bool {
 		return false
 	}
 	cfg := a.currentConfig()
-	if strings.TrimSpace(cfg.TMDBAPIKey) == "" && strings.TrimSpace(cfg.KinopoiskAPIKey) == "" && strings.TrimSpace(cfg.IMDbAPIKey) == "" {
+	if strings.TrimSpace(cfg.TMDBAPIKey) == "" && !cfg.hasKinopoiskKey() && strings.TrimSpace(cfg.IMDbAPIKey) == "" {
 		return false
 	}
-	kpKey := strings.TrimSpace(cfg.KinopoiskAPIKey) != ""
+	kpKey := cfg.hasKinopoiskKey()
 	for _, cand := range a.ageScanCandidates() {
 		entry, ok := a.ageRatings.get(cand.Key)
 		if !ok || ageNeedsRussian(entry, true, kpKey) {
@@ -667,6 +707,7 @@ func (a *app) launchKidsAgeScan(force bool) bool {
 	a.ageRatings.currentTitle = ""
 	a.ageRatings.running = true
 	a.ageRatings.lastError = ""
+	a.ageRatings.kpRejectedKeys = map[string]bool{}
 	a.ageRatings.mu.Unlock()
 
 	go a.runKidsAgeScan(context.Background())
@@ -699,12 +740,12 @@ func (a *app) ageProviderReady() bool {
 	cfg := a.currentConfig()
 	now := time.Now()
 	a.ageRatings.mu.RLock()
-	tmdbUntil, kpUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.kpPaused, a.ageRatings.omdbPaused
+	tmdbUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.omdbPaused
 	a.ageRatings.mu.RUnlock()
 	if strings.TrimSpace(cfg.TMDBAPIKey) != "" && !now.Before(tmdbUntil) {
 		return true
 	}
-	if strings.TrimSpace(cfg.KinopoiskAPIKey) != "" && !now.Before(kpUntil) {
+	if cfg.hasKinopoiskKey() && a.kinopoiskResumeAt().IsZero() {
 		return true
 	}
 	if strings.TrimSpace(cfg.IMDbAPIKey) != "" && !now.Before(omdbUntil) {
@@ -805,6 +846,7 @@ func (a *app) lookupTMDBAge(ctx context.Context, cand ageRatingCandidate) (int, 
 }
 
 func (a *app) runKidsAgeScan(ctx context.Context) {
+	a.resetKinopoiskRejectedKeys()
 	defer func() {
 		a.ageRatings.flush()
 		a.ageRatings.mu.Lock()
@@ -841,7 +883,7 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		a.ageRatings.scanPos = i + 1
 		a.ageRatings.mu.Unlock()
 		cfgNow := a.currentConfig()
-		kpConfigured := strings.TrimSpace(cfgNow.KinopoiskAPIKey) != ""
+		kpConfigured := cfgNow.hasKinopoiskKey()
 		if entry, ok := a.ageRatings.get(cand.Key); ok && !ageNeedsRussian(entry, true, kpConfigured) && entry.Status != "" {
 			if entry.Status == ageStatusOK || entry.Status == ageStatusUnknown {
 				continue
@@ -850,16 +892,16 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		now := time.Now()
 		cfg := a.currentConfig()
 		tmdbKey := strings.TrimSpace(cfg.TMDBAPIKey) != ""
-		kpKey := strings.TrimSpace(cfg.KinopoiskAPIKey) != ""
+		kpKey := cfg.hasKinopoiskKey()
 		omdbKey := strings.TrimSpace(cfg.IMDbAPIKey) != ""
 		a.ageRatings.mu.RLock()
 		tmdbUntil := a.ageRatings.tmdbPaused
-		kpUntil := a.ageRatings.kpPaused
 		omdbUntil := a.ageRatings.omdbPaused
-		canTMDB := tmdbKey && !tmdbRejected && !now.Before(tmdbUntil)
-		canKP := kpKey && !kpRejected && !now.Before(kpUntil)
-		canOMDb := omdbKey && !omdbRejected && !now.Before(omdbUntil)
 		a.ageRatings.mu.RUnlock()
+		kpUntil := a.kinopoiskResumeAt()
+		canTMDB := tmdbKey && !tmdbRejected && !now.Before(tmdbUntil)
+		canKP := kpKey && !kpRejected && kpUntil.IsZero()
+		canOMDb := omdbKey && !omdbRejected && !now.Before(omdbUntil)
 		if !canTMDB && !canKP && !canOMDb {
 			msg := "достигнут лимит API, проверка продолжится позже"
 			switch {
@@ -949,8 +991,13 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 				}
 				transientErrs = 0
 			case errors.Is(err, errAgeRateLimit):
+				resume := a.kinopoiskResumeAt()
 				a.ageRatings.mu.Lock()
-				a.ageRatings.kpPaused = time.Now().Add(12 * time.Hour)
+				if !resume.IsZero() {
+					a.ageRatings.kpPaused = resume
+				} else {
+					a.ageRatings.kpPaused = time.Now().Add(kinopoiskKeyPause)
+				}
 				a.ageRatings.mu.Unlock()
 				clean = false
 			case errors.Is(err, errAgeAuth):
@@ -1015,15 +1062,16 @@ func (a *app) runKidsAgeScan(ctx context.Context) {
 		now := time.Now()
 		cfg := a.currentConfig()
 		a.ageRatings.mu.RLock()
-		tmdbUntil, kpUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.kpPaused, a.ageRatings.omdbPaused
+		tmdbUntil, omdbUntil := a.ageRatings.tmdbPaused, a.ageRatings.omdbPaused
 		a.ageRatings.mu.RUnlock()
+		kpUntil := a.kinopoiskResumeAt()
 		var nextAt time.Time
 		for _, pair := range []struct {
 			has   bool
 			until time.Time
 		}{
 			{strings.TrimSpace(cfg.TMDBAPIKey) != "", tmdbUntil},
-			{strings.TrimSpace(cfg.KinopoiskAPIKey) != "", kpUntil},
+			{cfg.hasKinopoiskKey(), kpUntil},
 			{strings.TrimSpace(cfg.IMDbAPIKey) != "", omdbUntil},
 		} {
 			if pair.has && now.Before(pair.until) && (nextAt.IsZero() || pair.until.Before(nextAt)) {

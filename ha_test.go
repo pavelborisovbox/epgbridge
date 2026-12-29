@@ -58,6 +58,20 @@ func TestApplyHAOptions(t *testing.T) {
 	}
 }
 
+func TestApplyHAOptionsKinopoiskKeys(t *testing.T) {
+	dir := t.TempDir()
+	raw := []byte(`{"kinopoisk_api_key":"kp-one, kp-two"}`)
+	if err := os.WriteFile(filepath.Join(dir, "options.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config{DataDir: dir}
+	applyHAOptions(&cfg)
+	got := cfg.kinopoiskKeys()
+	if len(got) != 2 || got[0] != "kp-one" || got[1] != "kp-two" {
+		t.Fatalf("keys = %v", got)
+	}
+}
+
 func TestInjectBase(t *testing.T) {
 	r, _ := http.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("X-Forwarded-Prefix", "/api/hassio_ingress/token")

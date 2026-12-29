@@ -93,7 +93,7 @@ func (a *app) vodStatusView() map[string]any {
 		"categories":     st.Categories,
 		"portalReady":    cfg.portalActive(),
 		"imdbReady":      cfg.IMDbAPIKey != "",
-		"kinopoiskReady": cfg.KinopoiskAPIKey != "",
+		"kinopoiskReady": cfg.hasKinopoiskKey(),
 		"tmdb":           a.tmdbIDs.view(),
 		"xtreamUsername": cfg.XtreamUsername,
 		"xtreamPassword": cfg.XtreamPassword,

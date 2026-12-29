@@ -56,6 +56,7 @@ type config struct {
 	IMDbAPIKey           string
 	OMDbBaseURL          string
 	KinopoiskAPIKey      string
+	KinopoiskAPIKeys     []string
 	KinopoiskBaseURL     string
 }
 
@@ -225,6 +226,7 @@ func loadConfig() (config, error) {
 		IMDbAPIKey:           strings.TrimSpace(os.Getenv("IMDB_API_KEY")),
 		KinopoiskAPIKey:      strings.TrimSpace(os.Getenv("KINOPOISK_API_KEY")),
 	}
+	cfg.setKinopoiskKeys(parseKinopoiskKeys(cfg.KinopoiskAPIKey))
 	if raw := strings.TrimSpace(os.Getenv("PLAYLIST_REFRESH_HOURS")); raw != "" {
 		hours, err := time.ParseDuration(raw + "h")
 		if err != nil {

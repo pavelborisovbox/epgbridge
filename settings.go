@@ -33,6 +33,7 @@ type localSettings struct {
 	TMDBAPIKey           string    `json:"tmdb_api_key,omitempty"`
 	IMDbAPIKey           string    `json:"imdb_api_key,omitempty"`
 	KinopoiskAPIKey      string    `json:"kinopoisk_api_key,omitempty"`
+	KinopoiskAPIKeys     []string  `json:"kinopoisk_api_keys,omitempty"`
 	KidsEnabled          bool      `json:"kids_enabled,omitempty"`
 	KidsUsername         string    `json:"kids_username,omitempty"`
 	KidsPassword         string    `json:"kids_password,omitempty"`
@@ -74,6 +75,8 @@ type settingsPayload struct {
 	TMDBAPIKey           string   `json:"tmdbApiKey"`
 	IMDbAPIKey           string   `json:"imdbApiKey"`
 	KinopoiskAPIKey      string   `json:"kinopoiskApiKey"`
+	KinopoiskAPIKeys     []string `json:"kinopoiskApiKeys"`
+	RemoveKinopoiskKeys  []int    `json:"removeKinopoiskKeys"`
 	ClearTMDB            bool     `json:"clearTmdb"`
 	ClearIMDb            bool     `json:"clearImdb"`
 	ClearKinopoisk       bool     `json:"clearKinopoisk"`
@@ -105,7 +108,9 @@ func (a *app) settingsPath() string {
 func (a *app) currentConfig() config {
 	a.cfgMu.RLock()
 	defer a.cfgMu.RUnlock()
-	return a.cfg
+	cfg := a.cfg
+	cfg.KinopoiskAPIKeys = cloneKinopoiskKeys(a.cfg.KinopoiskAPIKeys)
+	return cfg
 }
 
 func (a *app) loadLocalSettings() {
@@ -153,8 +158,8 @@ func (a *app) loadLocalSettings() {
 	if stored.IMDbAPIKey != "" {
 		a.cfg.IMDbAPIKey = strings.TrimSpace(stored.IMDbAPIKey)
 	}
-	if stored.KinopoiskAPIKey != "" {
-		a.cfg.KinopoiskAPIKey = strings.TrimSpace(stored.KinopoiskAPIKey)
+	if keys := normalizeKinopoiskKeys(append(append([]string{}, stored.KinopoiskAPIKeys...), parseKinopoiskKeys(stored.KinopoiskAPIKey)...)); len(keys) > 0 {
+		a.cfg.setKinopoiskKeys(keys)
 	}
 	a.cfg.KidsEnabled = stored.KidsEnabled
 	a.cfg.HideAnime = stored.HideAnime
@@ -211,6 +216,7 @@ func (a *app) saveLocalSettings(cfg config) error {
 		TMDBAPIKey:           cfg.TMDBAPIKey,
 		IMDbAPIKey:           cfg.IMDbAPIKey,
 		KinopoiskAPIKey:      cfg.KinopoiskAPIKey,
+		KinopoiskAPIKeys:     cfg.kinopoiskKeys(),
 		KidsEnabled:          cfg.KidsEnabled,
 		KidsUsername:         cfg.KidsUsername,
 		KidsPassword:         cfg.KidsPassword,
@@ -272,7 +278,8 @@ func (a *app) settingsView() map[string]any {
 		"kinopubAutoFresh":     cfg.KinoAutoFresh,
 		"tmdbSet":              strings.TrimSpace(cfg.TMDBAPIKey) != "",
 		"imdbSet":              strings.TrimSpace(cfg.IMDbAPIKey) != "",
-		"kinopoiskSet":         strings.TrimSpace(cfg.KinopoiskAPIKey) != "",
+		"kinopoiskSet":         cfg.hasKinopoiskKey(),
+		"kinopoiskCount":       len(cfg.kinopoiskKeys()),
 		"kidsEnabled":          cfg.KidsEnabled,
 		"kidsUsername":         firstNonEmpty(cfg.KidsUsername, "kids"),
 		"kidsPasswordSet":      cfg.KidsPassword != "",
@@ -431,7 +438,7 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	applySecretUpdate(&next.TMDBAPIKey, payload.TMDBAPIKey, payload.ClearTMDB)
 	applySecretUpdate(&next.IMDbAPIKey, payload.IMDbAPIKey, payload.ClearIMDb)
-	applySecretUpdate(&next.KinopoiskAPIKey, payload.KinopoiskAPIKey, payload.ClearKinopoisk)
+	applyKinopoiskKeyUpdate(&next, payload)
 	if payload.PlaylistRefreshHours != nil {
 		hours, ok := validRefreshHours(*payload.PlaylistRefreshHours)
 		if !ok {
@@ -492,7 +499,8 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	a.cfg.KinoURL = next.KinoURL
 	a.cfg.KinoClientID, a.cfg.KinoClientSecret = next.KinoClientID, next.KinoClientSecret
 	a.cfg.KinoAccess, a.cfg.KinoRefresh, a.cfg.KinoExpiry = next.KinoAccess, next.KinoRefresh, next.KinoExpiry
-	a.cfg.TMDBAPIKey, a.cfg.IMDbAPIKey, a.cfg.KinopoiskAPIKey = next.TMDBAPIKey, next.IMDbAPIKey, next.KinopoiskAPIKey
+	a.cfg.TMDBAPIKey, a.cfg.IMDbAPIKey = next.TMDBAPIKey, next.IMDbAPIKey
+	a.cfg.setKinopoiskKeys(next.kinopoiskKeys())
 	refreshChanged := next.PlaylistRefreshEvery != a.cfg.PlaylistRefreshEvery || next.EPGRefreshEvery != a.cfg.EPGRefreshEvery || next.CatalogRefreshEvery != a.cfg.CatalogRefreshEvery || next.KinoFreshEvery != a.cfg.KinoFreshEvery
 	a.cfg.PlaylistRefreshEvery = next.PlaylistRefreshEvery
 	a.cfg.EPGRefreshEvery = next.EPGRefreshEvery
@@ -507,10 +515,11 @@ func (a *app) saveSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	if publicChanged && a.lib != nil {
 		go a.rebuildOutputs(true)
 	}
-	if payload.TMDBAPIKey != "" || payload.ClearTMDB || payload.KinopoiskAPIKey != "" {
+	kinopoiskChanged := payload.ClearKinopoisk || strings.TrimSpace(payload.KinopoiskAPIKey) != "" || len(payload.KinopoiskAPIKeys) > 0 || len(payload.RemoveKinopoiskKeys) > 0
+	if payload.TMDBAPIKey != "" || payload.ClearTMDB || kinopoiskChanged {
 		a.kickTMDBMatch()
 	}
-	if payload.TMDBAPIKey != "" || payload.KinopoiskAPIKey != "" || payload.IMDbAPIKey != "" {
+	if payload.TMDBAPIKey != "" || kinopoiskChanged || payload.IMDbAPIKey != "" {
 		a.startKidsAgeScanNow()
 	}
 	if portalChanged && next.portalActive() && a.client != nil {
@@ -531,4 +540,15 @@ func applySecretUpdate(dst *string, value string, clear bool) {
 	if strings.TrimSpace(value) != "" {
 		*dst = strings.TrimSpace(value)
 	}
+}
+
+func applyKinopoiskKeyUpdate(cfg *config, payload settingsPayload) {
+	if payload.ClearKinopoisk {
+		cfg.setKinopoiskKeys(nil)
+		return
+	}
+	keys := removeKinopoiskKeyIndexes(cfg.kinopoiskKeys(), payload.RemoveKinopoiskKeys)
+	keys = append(keys, parseKinopoiskKeys(payload.KinopoiskAPIKey)...)
+	keys = append(keys, payload.KinopoiskAPIKeys...)
+	cfg.setKinopoiskKeys(keys)
 }

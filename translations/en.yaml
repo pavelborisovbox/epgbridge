@@ -30,8 +30,8 @@ configuration:
     name: IMDb / OMDb key
     description: Optional OMDb key for episode stills.
   kinopoisk_api_key:
-    name: Kinopoisk key
-    description: Optional key for series posters and descriptions.
+    name: Kinopoisk keys
+    description: Optional keys for age ratings. Separate multiple keys with commas. When one key reaches its daily limit, the next key is used.
   uspeh_url:
     name: Uspeh TV URL
     description: HTTPS portal origin without a path. Can also be set in the app settings.

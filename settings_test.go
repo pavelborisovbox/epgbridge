@@ -142,6 +142,75 @@ func TestSettingsAPISavesPortalAndKeys(t *testing.T) {
 	}
 }
 
+func TestSettingsAPISavesMultipleKinopoiskKeys(t *testing.T) {
+	a := testApp()
+	a.cfg.DataDir = t.TempDir()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"kinopoiskApiKey":"kp-one"}`))
+	rec := httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first save status = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"kinopoiskApiKey":"kp-two, kp-three"}`))
+	rec = httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second save status = %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "kp-one") || strings.Contains(rec.Body.String(), "kp-two") {
+		t.Fatal("save response exposed Kinopoisk keys")
+	}
+	var view map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view["kinopoiskSet"] != true || view["kinopoiskCount"] != float64(3) {
+		t.Fatalf("view = %#v", view)
+	}
+	got := a.currentConfig().kinopoiskKeys()
+	if len(got) != 3 || got[0] != "kp-one" || got[1] != "kp-two" || got[2] != "kp-three" {
+		t.Fatalf("keys = %v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"removeKinopoiskKeys":[1]}`))
+	rec = httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	got = a.currentConfig().kinopoiskKeys()
+	if len(got) != 2 || got[0] != "kp-one" || got[1] != "kp-three" {
+		t.Fatalf("after remove keys = %v", got)
+	}
+
+	b := testApp()
+	b.cfg.DataDir = a.cfg.DataDir
+	b.loadLocalSettings()
+	got = b.currentConfig().kinopoiskKeys()
+	if len(got) != 2 || got[0] != "kp-one" || got[1] != "kp-three" {
+		t.Fatalf("reloaded keys = %v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"clearKinopoisk":true}`))
+	rec = httptest.NewRecorder()
+	a.handleSettingsAPI(rec, req)
+	if a.currentConfig().hasKinopoiskKey() {
+		t.Fatal("clear did not remove Kinopoisk keys")
+	}
+}
+
+func TestLoadLocalSettingsReadsLegacyKinopoiskKey(t *testing.T) {
+	a := testApp()
+	a.cfg.DataDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(a.cfg.DataDir, "settings.json"), []byte(`{"kinopoisk_api_key":"legacy-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.loadLocalSettings()
+	got := a.currentConfig().kinopoiskKeys()
+	if len(got) != 1 || got[0] != "legacy-key" {
+		t.Fatalf("legacy keys = %v", got)
+	}
+}
+
 func TestSettingsAPISavesPublicURLAndXtream(t *testing.T) {
 	a := testApp()
 	a.cfg.DataDir = t.TempDir()

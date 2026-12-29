@@ -1414,6 +1414,37 @@ function syncRefreshSave() {
   button.classList.toggle("hidden", !dirty);
 }
 
+let kinopoiskSavedCount = 0;
+let kinopoiskRemove = new Set();
+
+function renderKinopoiskKeys() {
+  const list = $("kinopoiskKeyList");
+  if (!list) return;
+  list.replaceChildren();
+  const clearAll = $("clearKinopoisk") && $("clearKinopoisk").checked;
+  for (let i = 0; i < kinopoiskSavedCount; i++) {
+    const removed = clearAll || kinopoiskRemove.has(i);
+    const row = document.createElement("div");
+    row.className = "flex items-center justify-between gap-2 text-sm";
+    const label = document.createElement("span");
+    label.className = removed ? "text-base-content/50" : "text-base-content/80";
+    label.textContent = removed ? `Ключ ${i + 1} будет удалён` : `Ключ ${i + 1} сохранён`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-ghost btn-xs border border-base-300";
+    button.textContent = removed && !clearAll ? "Отменить" : "Удалить";
+    button.disabled = !!clearAll;
+    button.addEventListener("click", () => {
+      if (kinopoiskRemove.has(i)) kinopoiskRemove.delete(i);
+      else kinopoiskRemove.add(i);
+      renderKinopoiskKeys();
+      syncSettingsSave();
+    });
+    row.append(label, button);
+    list.append(row);
+  }
+}
+
 function applySettingsView(data) {
   applyRefreshSettings(data);
   $("publicUrl").value = data.publicUrl || "";
@@ -1445,7 +1476,10 @@ function applySettingsView(data) {
   $("kinopubAuth").textContent = data.kinopubSet ? "Подключён." : data.kinopubClientSet ? "Ключи сохранены. Получите код и подтвердите устройство." : "Ещё не подключён.";
   $("tmdbApiKey").placeholder = data.tmdbSet ? "ключ сохранён" : "ключ не задан";
   $("imdbApiKey").placeholder = data.imdbSet ? "ключ сохранён" : "ключ не задан";
-  $("kinopoiskApiKey").placeholder = data.kinopoiskSet ? "ключ сохранён" : "ключ не задан";
+  kinopoiskSavedCount = Number(data.kinopoiskCount || (data.kinopoiskSet ? 1 : 0));
+  kinopoiskRemove = new Set();
+  $("kinopoiskApiKey").placeholder = kinopoiskSavedCount ? "добавить ещё ключ" : "ключ не задан";
+  renderKinopoiskKeys();
   setClearRow("clearTmdbRow", data.tmdbSet);
   setClearRow("clearImdbRow", data.imdbSet);
   setClearRow("clearKinopoiskRow", data.kinopoiskSet);
@@ -1478,6 +1512,7 @@ function settingsSnapshot() {
     tmdbApiKey: $("tmdbApiKey").value.trim(),
     imdbApiKey: $("imdbApiKey").value.trim(),
     kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+    removeKinopoiskKeys: [...kinopoiskRemove].sort((a, b) => a - b).join(","),
     clearTmdb: $("clearTmdb").checked,
     clearImdb: $("clearImdb").checked,
     clearKinopoisk: $("clearKinopoisk").checked,
@@ -1663,6 +1698,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
         tmdbApiKey: $("tmdbApiKey").value.trim(),
         imdbApiKey: $("imdbApiKey").value.trim(),
         kinopoiskApiKey: $("kinopoiskApiKey").value.trim(),
+        removeKinopoiskKeys: [...kinopoiskRemove].sort((a, b) => a - b),
         clearTmdb: $("clearTmdb").checked,
         clearImdb: $("clearImdb").checked,
         clearKinopoisk: $("clearKinopoisk").checked,
@@ -1680,6 +1716,7 @@ $("settingsForm").addEventListener("submit", async (event) => {
     $("tmdbApiKey").value = "";
     $("imdbApiKey").value = "";
     $("kinopoiskApiKey").value = "";
+    kinopoiskRemove = new Set();
     $("clearTmdb").checked = false;
     $("clearImdb").checked = false;
     $("clearKinopoisk").checked = false;
@@ -1692,7 +1729,10 @@ $("settingsForm").addEventListener("submit", async (event) => {
 });
 
 $("settingsForm").addEventListener("input", syncSettingsSave);
-$("settingsForm").addEventListener("change", syncSettingsSave);
+$("settingsForm").addEventListener("change", () => {
+  renderKinopoiskKeys();
+  syncSettingsSave();
+});
 
 $("checkBtn").addEventListener("click", async () => {
   $("checkBtn").disabled = true;
